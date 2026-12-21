@@ -1,12 +1,12 @@
 @page "/"
 @inject LocalizationService Lang
 
-<Shared.DailySummaryBar />
+<DailySummaryBar />
 <div class="ib-tabs">
     <button type="button" class="ib-tab @(_tab == "calc" ? "active" : "")" @onclick='() => _tab = "calc"'>@Lang.T("tab.calc")</button>
     <button type="button" class="ib-tab @(_tab == "injections" ? "active" : "")" @onclick='() => _tab = "injections"'>@Lang.T("tab.injections")</button>
     <button type="button" class="ib-tab @(_tab == "report" ? "active" : "")" @onclick='() => _tab = "report"'>@Lang.T("tab.report")</button>
     <button type="button" class="ib-tab @(_tab == "settings" ? "active" : "")" @onclick='() => _tab = "settings"'>@Lang.T("tab.settings")</button>
 </div>
-@if (_tab == "calc") { <Calc.CalcPanel /> } else if (_tab == "injections") { <Injections.InjectionPanel /> } else if (_tab == "report") { <Report.ReportPanel /> } else { <Settings.SettingsPanel /> }
+@if (_tab == "calc") { <CalcPanel /> } else if (_tab == "injections") { <InjectionPanel /> } else if (_tab == "report") { <ReportPanel /> } else { <SettingsPanel /> }
 @code { private string _tab = "injections"; }

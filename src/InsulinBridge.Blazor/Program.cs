@@ -37,9 +37,10 @@ app.MapGet("/api/injections/export", async (string? patientId, string? format, i
     var rows = await s.QueryRangeAsync(pid, limit: limit);
     if (string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)) return Results.Text(JsonSerializer.Serialize(rows), "application/json");
     var sb = new StringBuilder(); sb.AppendLine("RecordType,TimestampUtc,Units,CarbsGrams,DurationHours,GlucoseMmol,Purpose");
-   
-    foreach (var r in rows) sb.AppendLine($"{r.RecordType},{r.TimestampUtc:O},{r.Units},{r.CarbsGrams},{r.DurationHours},{r.GlucoseMmol},\"{r.Purpose.Replace("\"", "\"\"")}\"");
-
+    foreach (var r in rows) 
+    {
+        sb.AppendLine($"{r.RecordType},{r.TimestampUtc:O},{r.Units},{r.CarbsGrams},{r.DurationHours},{r.GlucoseMmol},{CsvEscape(r.Purpose)}");
+    }
     return Results.Text(sb.ToString(), "text/csv");
 }).RequireRateLimiting("export");
 
@@ -63,3 +64,5 @@ app.MapGet("/api/events", async (HttpContext ctx, ServerEventBus bus, ICurrentUs
 
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 app.Run();
+
+static string CsvEscape(string? val) => $"\"{(val ?? "").Replace("\"", "\"\"")}\"";
