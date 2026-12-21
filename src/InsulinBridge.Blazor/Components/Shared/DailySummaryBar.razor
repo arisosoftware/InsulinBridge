@@ -26,6 +26,6 @@
     private async Task LoadAsync() { _summary = await Store.GetOrComputeDailySummaryAsync(UserCtx.Current.PatientId, _dateKey); StateHasChanged(); }
     private Task PrevDay() { _selectedDate = _selectedDate.AddDays(-1); return LoadAsync(); }
     private Task NextDay() { _selectedDate = _selectedDate.AddDays(1); return LoadAsync(); }
-    private void Refresh() => InvokeAsync(StateHasChanged);
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
     public void Dispose() { Lang.OnLangChanged -= Refresh; _sub?.Dispose(); }
 }

@@ -56,10 +56,32 @@ app.MapGet("/api/events", async (HttpContext ctx, ServerEventBus bus, ICurrentUs
 {
     ctx.Response.Headers.ContentType = "text/event-stream";
     long lastId = long.TryParse(ctx.Request.Headers["Last-Event-ID"], out var p) ? p : 0;
-    foreach (var m in bus.GetSince(lastId)) { await ctx.Response.WriteAsync($"id: {m.EventId}\nevent: {m.Type}\ndata: {m.PayloadJson}\n\n"); await ctx.Response.Body.FlushAsync(); }
+    foreach (var m in bus.GetSince(lastId))
+    {
+        await ctx.Response.WriteAsync($"id: {m.EventId}\nevent: {m.Type}\ndata: {m.PayloadJson}\n\n");
+        await ctx.Response.Body.FlushAsync();
+    }
+
     var tcs = new TaskCompletionSource();
-    using var sub = bus.Subscribe(evt => { if (evt.PatientId != u.Current.PatientId) return; _ = Task.Run(async () => { try { await ctx.Response.WriteAsync($"id: {evt.EventId}\nevent: {evt.Type}\ndata: {evt.PayloadJson}\n\n"); await ctx.Response.Body.FlushAsync(); } catch { tcs.TrySetResult(); } }); });
-    ctx.RequestAborted.Register(() => tcs.TrySetResult()); await tcs.Task;
+    using var sub = bus.Subscribe(evt =>
+    {
+        if (evt.PatientId != u.Current.PatientId) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await ctx.Response.WriteAsync($"id: {evt.EventId}\nevent: {evt.Type}\ndata: {evt.PayloadJson}\n\n");
+                await ctx.Response.Body.FlushAsync();
+            }
+            catch
+            {
+                tcs.TrySetResult();
+            }
+        });
+    });
+
+    ctx.RequestAborted.Register(() => tcs.TrySetResult());
+    await tcs.Task;
 });
 
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();

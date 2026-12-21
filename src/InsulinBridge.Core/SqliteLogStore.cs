@@ -203,15 +203,84 @@ public sealed class SqliteLogStore : IInjectionStore
 
     private static async Task RecomputeDailySummaryTxAsync(SqliteConnection conn, SqliteTransaction tx, string patientId, string dateKey, string tzId, CancellationToken ct)
     {
-        var tz = ResolveTz(tzId); var day = DateOnly.ParseExact(dateKey, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var sLoc = day.ToDateTime(TimeOnly.MinValue); var eLoc = day.AddDays(1).ToDateTime(TimeOnly.MinValue);
-        var sUtc = new DateTimeOffset(sLoc, tz.GetUtcOffset(sLoc)).ToUniversalTime(); var eUtc = new DateTimeOffset(eLoc, tz.GetUtcOffset(eLoc)).ToUniversalTime();
-        int pts = 0, cp = 0, inj = 0; double units = 0;
-        using (var sel = conn.CreateCommand()) { sel.Transaction = tx; sel.CommandText = "SELECT RecordType,Units FROM Injections WHERE PatientId=$p AND TimestampUtc>=$s AND TimestampUtc<$e;"; sel.Parameters.AddWithValue("$p", patientId); sel.Parameters.AddWithValue("$s", sUtc.UtcDateTime.ToString("O")); sel.Parameters.AddWithValue("$e", eUtc.UtcDateTime.ToString("O")); using var r = await sel.ExecuteReaderAsync(ct); while (await r.ReadAsync(ct)) { pts++; var rt = r.GetString(0); var u = r.GetDouble(1); if (rt == RecordTypes.Checkpoint) cp++; else if (rt == RecordTypes.InsulinInject && u > 0) { inj++; units += u; } } }
-        using var ups = conn.CreateCommand(); ups.Transaction = tx;
-        ups.CommandText = "INSERT INTO DailySummaries VALUES ($p,$dk,$pts,$cp,$inj,$u,$ticks) ON CONFLICT(PatientId,DateKey) DO UPDATE SET DataPointCount=excluded.DataPointCount,CheckpointCount=excluded.CheckpointCount,InjectionCount=excluded.InjectionCount,TotalInsulinUnits=excluded.TotalInsulinUnits,UpdatedAtUtcTicks=excluded.UpdatedAtUtcTicks;";
-        ups.Parameters.AddWithValue("$p", patientId); ups.Parameters.AddWithValue("$dk", dateKey); ups.Parameters.AddWithValue("$pts", pts); ups.Parameters.AddWithValue("$cp", cp); ups.Parameters.AddWithValue("$inj", inj); ups.Parameters.AddWithValue("$u", Math.Round(units, 2)); ups.Parameters.AddWithValue("$ticks", DateTimeOffset.UtcNow.UtcTicks);
-        await ups.ExecuteNonQueryAsync(ct);
+        var tz = ResolveTz(tzId);
+        var day = DateOnly.ParseExact(dateKey, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var sLoc = day.ToDateTime(TimeOnly.MinValue);
+        var eLoc = day.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        var sUtc = new DateTimeOffset(sLoc, tz.GetUtcOffset(sLoc)).ToUniversalTime();
+        var eUtc = new DateTimeOffset(eLoc, tz.GetUtcOffset(eLoc)).ToUniversalTime();
+
+        int pts = 0, cp = 0, inj = 0;
+        double units = 0;
+
+        using (var sel = conn.CreateCommand())
+        {
+            sel.Transaction = tx;
+            sel.CommandText = "SELECT RecordType, Units FROM Injections WHERE PatientId = $p AND TimestampUtc >= $s AND TimestampUtc < $e;";
+            sel.Parameters.AddWithValue("$p", patientId);
+            sel.Parameters.AddWithValue("$s", sUtc.UtcDateTime.ToString("O"));
+            sel.Parameters.AddWithValue("$e", eUtc.UtcDateTime.ToString("O"));
+
+            using var r = await sel.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                pts++;
+                var rt = r.GetString(0);
+                var u = r.GetDouble(1);
+                if (rt == RecordTypes.Checkpoint) cp++;
+                else if (rt == RecordTypes.InsulinInject && u > 0)
+                {
+                    inj++;
+                    units += u;
+                }
+            }
+        }
+
+        var roundedUnits = Math.Round(units, 2);
+        var nowTicks = DateTimeOffset.UtcNow.UtcTicks;
+
+        // 1. 先尝试 UPDATE
+        int affected;
+        using (var upd = conn.CreateCommand())
+        {
+            upd.Transaction = tx;
+            upd.CommandText = @"
+                UPDATE DailySummaries
+                SET DataPointCount = $pts,
+                    CheckpointCount = $cp,
+                    InjectionCount = $inj,
+                    TotalInsulinUnits = $u,
+                    UpdatedAtUtcTicks = $ticks
+                WHERE PatientId = $p AND DateKey = $dk;";
+            upd.Parameters.AddWithValue("$p", patientId);
+            upd.Parameters.AddWithValue("$dk", dateKey);
+            upd.Parameters.AddWithValue("$pts", pts);
+            upd.Parameters.AddWithValue("$cp", cp);
+            upd.Parameters.AddWithValue("$inj", inj);
+            upd.Parameters.AddWithValue("$u", roundedUnits);
+            upd.Parameters.AddWithValue("$ticks", nowTicks);
+
+            affected = await upd.ExecuteNonQueryAsync(ct);
+        }
+
+        // 2. 若记录不存在，则执行 INSERT
+        if (affected == 0)
+        {
+            using var ins = conn.CreateCommand();
+            ins.Transaction = tx;
+            ins.CommandText = @"
+                INSERT INTO DailySummaries (PatientId, DateKey, DataPointCount, CheckpointCount, InjectionCount, TotalInsulinUnits, UpdatedAtUtcTicks)
+                VALUES ($p, $dk, $pts, $cp, $inj, $u, $ticks);";
+            ins.Parameters.AddWithValue("$p", patientId);
+            ins.Parameters.AddWithValue("$dk", dateKey);
+            ins.Parameters.AddWithValue("$pts", pts);
+            ins.Parameters.AddWithValue("$cp", cp);
+            ins.Parameters.AddWithValue("$inj", inj);
+            ins.Parameters.AddWithValue("$u", roundedUnits);
+            ins.Parameters.AddWithValue("$ticks", nowTicks);
+
+            await ins.ExecuteNonQueryAsync(ct);
+        }
     }
 
     private static string ToLocalDateKey(DateTimeOffset utc, string tzId) => TimeZoneInfo.ConvertTime(utc, ResolveTz(tzId)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

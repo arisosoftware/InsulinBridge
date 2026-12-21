@@ -24,8 +24,24 @@
 @code {
     private IobEstimateResult? _iob;
     private IDisposable? _sub;
-    protected override async Task OnInitializedAsync() { Lang.OnLangChanged += Refresh; _sub = Bus.Subscribe(_ => _ = InvokeAsync(RefreshIobAsync)); await RefreshIobAsync(); }
-    private async Task RefreshIobAsync() { var pid = UserCtx.Current.PatientId; var cfg = await Store.GetConfigAsync(pid); var hist = await Store.QueryRangeAsync(pid, DateTimeOffset.UtcNow.AddHours(-24), DateTimeOffset.UtcNow.AddHours(1)); _iob = InsulinCalculator.EstimateIobDetailed(hist, DateTimeOffset.UtcNow, cfg); StateHasChanged(); }
-    private void Refresh() => InvokeAsync(StateHasChanged);
+    protected override async Task OnInitializedAsync()
+    { 
+        Lang.OnLangChanged += Refresh;
+        //_sub = Bus.Subscribe(_ => { _ = InvokeAsync(RefreshIobAsync); });   
+        // 注意：只有Action<BridgeEvent>不能直接返回Task，所以下面这行才对：
+        _sub = Bus.Subscribe(_ => InvokeAsync(RefreshIobAsync));
+
+        await RefreshIobAsync();
+    }
+    private async Task RefreshIobAsync()
+    {
+        var pid = UserCtx.Current.PatientId;
+        var cfg = await Store.GetConfigAsync(pid);
+        var hist = await Store.QueryRangeAsync(pid, DateTimeOffset.UtcNow.AddHours(-24), DateTimeOffset.UtcNow.AddHours(1));
+        _iob = InsulinCalculator.EstimateIobDetailed(hist, DateTimeOffset.UtcNow, cfg);
+        StateHasChanged();
+    }
+    
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
     public void Dispose() { Lang.OnLangChanged -= Refresh; _sub?.Dispose(); }
 }
