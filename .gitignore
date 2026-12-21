@@ -22,7 +22,7 @@ bld/
 [Oo]bj/
 [Ll]og/
 [Ll]ogs/
-
+App_Data/
 # .NET Core
 project.lock.json
 project.fragment.lock.json
@@ -55,3 +55,24 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+
+obj/*
+bin/*
+
+/src/InsulinBridge.TestConsole/obj/*
+/src/InsulinBridge.Console/obj/*
+/src/InsulinBridge.TestConsole/bin/*
+/src/InsulinBridge.Console/bin/*
+/src/InsulinBridge.Web/bin/*
+/src/InsulinBridge.Web/obj/*
+/src/InsulinBridge.Core/bin/*
+/src/InsulinBridge.Core/obj/*
+/src/InsulinBridge.Web/App_Data/**
+/src/InsulinBridge.Web/App_Data/insulin_bridge.db
+/src/InsulinBridge.Blazor/obj/**
+/src/InsulinBridge.Blazor/bin/**
+src/InsulinBridge.Web/App_Data/insulin_bridge.db
+src/InsulinBridge.Blazor/App_Data/insulin_bridge.db
+src/InsulinBridge.Blazor/App_Data/insulin_bridge.db
+src/InsulinBridge.Blazor/App_Data/insulin_bridge.db-wal

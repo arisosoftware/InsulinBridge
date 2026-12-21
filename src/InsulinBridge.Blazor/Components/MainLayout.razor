@@ -1,0 +1,26 @@
+@inherits LayoutComponentBase
+@inject I18nService I18n
+
+<div class="shell">
+    <header class="topbar">
+        <div class="brand">@I18n.T("app_title", Lang)</div>
+        <nav class="nav">
+            <NavLink href="/" Match="NavLinkMatch.All">@I18n.T("nav_logs", Lang)</NavLink>
+            <NavLink href="/calc">@I18n.T("nav_calc", Lang)</NavLink>
+            <NavLink href="/settings">@I18n.T("nav_settings", Lang)</NavLink>
+        </nav>
+        <select @bind="Lang" class="lang-select">
+            <option value="zh">中文</option>
+            <option value="en">English</option>
+        </select>
+    </header>
+    <main class="container">
+        <CascadingValue Value="Lang">
+            @Body
+        </CascadingValue>
+    </main>
+</div>
+
+@code {
+    private string Lang { get; set; } = "zh";
+}

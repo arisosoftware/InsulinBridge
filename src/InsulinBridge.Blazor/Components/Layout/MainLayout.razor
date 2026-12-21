@@ -1,0 +1,28 @@
+@inherits LayoutComponentBase
+@inject CsvLocalizationService L
+@implements IDisposable
+
+<div class="shell">
+  <header class="topbar">
+    <h2>@L.T("app_title")</h2>
+    <nav class="nav-links">
+      <NavLink href="" Match="NavLinkMatch.All">@L.T("nav_injections")</NavLink>
+      <NavLink href="calc">@L.T("nav_calc")</NavLink>
+      <NavLink href="report">@L.T("nav_report")</NavLink>
+      <NavLink href="settings">@L.T("nav_settings")</NavLink>
+    </nav>
+    <select value="@L.CurrentLang" @onchange="OnLangChanged">
+      <option value="zh">中文</option>
+      <option value="en">English</option>
+    </select>
+  </header>
+  <main class="content">
+    @Body
+  </main>
+</div>
+
+@code {
+    protected override void OnInitialized() => L.OnLanguageChanged += StateHasChanged;
+    private void OnLangChanged(ChangeEventArgs e) => L.SetLanguage(e.Value?.ToString() ?? "zh");
+    public void Dispose() => L.OnLanguageChanged -= StateHasChanged;
+}

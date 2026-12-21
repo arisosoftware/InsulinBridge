@@ -1,0 +1,439 @@
+@page "/"
+@implements IDisposable
+@inject IJSRuntime JS
+@inject IInjectionStore Store
+@inject SettingsStore Settings
+@inject I18nService I18n
+@inject AppEventBus Bus
+
+<div class="card">
+    <div class="kpi-row">
+        <div>
+            @I18n.T("kpi_iob", Lang):
+            <span class="iob-wrap">
+                <strong>@_iob.TotalIob.ToString("F2") U</strong>
+                <div class="iob-hint">
+                    @if (_iob.Details.Count == 0)
+                    {
+                        <div>IOB = 0.00 U (No active injections)</div>
+                    }
+                    else
+                    {
+                        <div style="margin-bottom:4px;"><strong>IOB = @_iob.TotalIob.ToString("F2") U</strong></div>
+                        @foreach (var d in _iob.Details)
+                        {
+                            <div>@d.Timestamp.ToString("HH:mm") · @(d.Units)U × (1 - @d.ElapsedHours/@(d.DurationHours)h) = <strong>@d.RemainingUnits.ToString("F2")U</strong></div>
+                        }
+                    }
+                </div>
+            </span>
+        </div>
+        <div>
+            @I18n.T("kpi_24h", Lang): <strong>@_rolling24h.ToString("F1") U</strong>
+        </div>
+    </div>
+
+<div class="form-grid">
+    <div class="field">
+        <span class="field-label">@I18n.T("type_label", Lang):</span>
+        <div class="field-control radio-group" role="radiogroup">
+            <label class="radio-item">
+                <input type="radio"
+                       name="recordTypeRadio"
+                       value="@RecordTypes.InsulinInject"
+                       checked="@(_recordType == RecordTypes.InsulinInject)"
+                       @onchange="() => OnRecordTypeChanged(RecordTypes.InsulinInject)" />
+                @I18n.T("type_inject", Lang)
+            </label>
+            <label class="radio-item">
+                <input type="radio"
+                       name="recordTypeRadio"
+                       value="@RecordTypes.Checkpoint"
+                       checked="@(_recordType == RecordTypes.Checkpoint)"
+                       @onchange="() => OnRecordTypeChanged(RecordTypes.Checkpoint)" />
+                @I18n.T("type_checkpoint", Lang)
+            </label>
+        </div>
+    </div>
+
+    <div class="field">
+        <span class="field-label">@I18n.T("time_label", Lang):</span>
+        <div class="field-control inline">
+            <input @ref="_dtPickerRef"
+                   type="datetime-local"
+                   value="@_atTime.ToString("yyyy-MM-ddTHH:mm")"
+                   @oninput="OnDateTimePickerChanged"
+                   @onchange="OnDateTimePickerChanged"
+                   @onblur="SyncFromPickerAsync" />
+            <button type="button" @onclick="ConfirmDateTimePickerAsync">Confirm</button>
+            <input type="text"
+                   class="dt-paste-input"
+                   placeholder="Paste e.g. 2026-12-21 08:40"
+                   value="@_atTimeText"
+                   @oninput="OnDateTimeTextInput"
+                   @onpaste="OnDateTimePaste" />
+            <button type="button" @onclick="SetNow">@I18n.T("btn_set_now", Lang)</button>
+            @if (!string.IsNullOrEmpty(_atTimeError))
+            {
+                <span class="dt-status">@_atTimeError</span>
+            }
+        </div>
+    </div>
+
+    <div class="field">
+        <span class="field-label">@I18n.T("glucose_label", Lang):</span>
+        <input class="field-control" type="number" step="0.1" @bind="_glucose" />
+    </div>
+
+    @if (_recordType != RecordTypes.Checkpoint)
+    {
+        <div class="field">
+            <span class="field-label">@I18n.T("units_label", Lang):</span>
+            <input class="field-control" type="number" step="0.5" @bind="_units" />
+        </div>
+        <div class="field">
+            <span class="field-label">@I18n.T("carbs_label", Lang):</span>
+            <input class="field-control" type="number" step="1" @bind="_carbs" />
+        </div>
+        <div class="field">
+            <span class="field-label">@I18n.T("duration_label", Lang):</span>
+            <input class="field-control" type="number" step="0.5" @bind="_duration" />
+        </div>
+    }
+</div>
+
+<div class="comment-block">
+    <label for="purposeTextarea">@I18n.T("purpose_label", Lang)</label>
+    <textarea id="purposeTextarea" rows="3" @bind="_purpose"></textarea>
+</div>
+
+<button type="button" class="btn-primary" @onclick="SaveRecord">@I18n.T("btn_save", Lang)</button>
+
+<div class="bar">
+    <button type="button" @onclick="PrevDay">@I18n.T("daily_prev", Lang)</button>
+    <input type="date" @bind="_summaryDate" @bind:after="LoadSummary" />
+    <button type="button" @onclick="NextDay">@I18n.T("daily_next", Lang)</button>
+    <span class="pill">@I18n.T("daily_points", Lang): <strong>@_summary.DataPointCount</strong></span>
+    <span class="pill">@I18n.T("daily_injects", Lang): <strong>@_summary.InjectionCount</strong></span>
+    <span class="pill">@I18n.T("daily_insulin", Lang): <strong>@_summary.TotalInsulinUnits.ToString("F2")</strong></span>
+</div>
+
+<div class="bar">
+    <button type="button" @onclick='() => SetFilter("all")'>@I18n.T("filter_all", Lang)</button>
+    <button type="button" @onclick='() => SetFilter(RecordTypes.Checkpoint)'>@I18n.T("filter_checkpoint", Lang)</button>
+    <button type="button" @onclick='() => SetFilter(RecordTypes.InsulinInject)'>@I18n.T("filter_inject", Lang)</button>
+    <input type="text" placeholder="Search..." value="@_search" @oninput="OnSearchInput" style="margin-left:auto;" />
+</div>
+
+<div class="tabulator-wrap">
+    <div id="records-tabulator"></div>
+</div>
+
+<div class="bar">
+    <label><input type="radio" name="expMode" checked="@(!_limitExport)" @onchange="() => _limitExport = false" /> @I18n.T("export_unlimited", Lang)</label>
+    <label>
+        <input type="radio" name="expMode" checked="@_limitExport" @onchange="() => _limitExport = true" />
+        @I18n.T("export_limit", Lang)
+        <input type="number" @bind="_exportLimit" min="1" style="width:80px;" />
+    </label>
+    <a class="btn-link" href="@ExportUrl" target="_blank">@I18n.T("btn_export_csv", Lang)</a>
+    <span style="margin-left:auto;">
+        <InputFile OnChange="ImportCsv" accept=".csv"/>
+        @if (!string.IsNullOrEmpty(_importStatus))
+        {
+            <span style="font-size:12px;">@_importStatus</span>
+        }
+    </span>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] public string Lang { get; set; } = "zh";
+
+    private ElementReference _dtPickerRef;
+    private string _recordType = RecordTypes.InsulinInject;
+    private DateTime _atTime = DateTime.Now;
+    private string _atTimeText = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+    private string _atTimeError = "";
+    private double _glucose = 7.5;
+    private double _units = 0;
+    private double _carbs = 0;
+    private double _duration = 5.0;
+    private string _purpose = "";
+
+    private DateOnly _summaryDate = DateOnly.FromDateTime(DateTime.Now);
+    private DailySummary _summary = new(DateTime.Now.ToString("yyyy-MM-dd"), 0, 0, 0, 0, DateTimeOffset.UtcNow);
+    private IReadOnlyList<InjectionRecord> _items = [];
+    private IobEstimateResult _iob = new(0, []);
+    private double _rolling24h = 0;
+    private string _filterType = "all";
+    private string _search = "";
+
+    private bool _limitExport = false;
+    private int _exportLimit = 1000;
+    private string _importStatus = "";
+
+    private DotNetObjectReference<Home>? _dotNetRef;
+    private bool _needsGridRender = true;
+
+    private string ExportUrl =>
+        $"/api/injections/export?format=csv&limit={(_limitExport ? Math.Max(1, _exportLimit) : 0)}" +
+        (_filterType == "all" ? "" : $"&type={Uri.EscapeDataString(_filterType)}");
+
+    private IEnumerable<InjectionRecord> FilteredItems =>
+        string.IsNullOrWhiteSpace(_search)
+            ? _items
+            : _items.Where(x => (x.Purpose ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase));
+
+    protected override void OnInitialized()
+    {
+        _duration = Settings.Current.DurationHours;
+        _atTimeText = _atTime.ToString("yyyy-MM-dd HH:mm");
+        RefreshAll();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _dotNetRef = DotNetObjectReference.Create(this);
+        }
+
+        if (_needsGridRender && _dotNetRef is not null)
+        {
+            _needsGridRender = false;
+            await RenderTabulatorAsync();
+        }
+    }
+
+    private void OnRecordTypeChanged(string recordType)
+    {
+        _recordType = RecordTypes.Normalize(recordType);
+        if (_recordType == RecordTypes.Checkpoint)
+        {
+            _units = 0;
+            _carbs = 0;
+            _duration = 0;
+        }
+        else if (_duration <= 0)
+        {
+            _duration = Settings.Current.DurationHours;
+        }
+    }
+
+    private void SetNow()
+    {
+        _atTime = DateTime.Now;
+        _atTimeText = _atTime.ToString("yyyy-MM-dd HH:mm");
+        _atTimeError = "";
+    }
+
+    private void OnDateTimePickerChanged(ChangeEventArgs e)
+    {
+        ApplyPickerValue(e.Value?.ToString());
+    }
+
+    private async Task SyncFromPickerAsync()
+    {
+        var raw = await JS.InvokeAsync<string?>("eval", "arguments[0]?.value ?? ''", _dtPickerRef);
+        ApplyPickerValue(raw);
+    }
+
+    private async Task ConfirmDateTimePickerAsync()
+    {
+        await SyncFromPickerAsync();
+        await JS.InvokeVoidAsync("eval", "arguments[0]?.blur()", _dtPickerRef);
+    }
+
+    private void ApplyPickerValue(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return;
+
+        string[] formats =
+        [
+            "yyyy-MM-ddTHH:mm",
+            "yyyy-MM-ddTHH:mm:ss",
+            "yyyy-MM-ddTHH:mm:ss.fff"
+        ];
+
+        if (DateTime.TryParseExact(raw.Trim(), formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt)
+            || DateTime.TryParse(raw.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out dt))
+        {
+            _atTime = dt;
+            _atTimeText = dt.ToString("yyyy-MM-dd HH:mm");
+            _atTimeError = "";
+        }
+    }
+
+    private void OnDateTimeTextInput(ChangeEventArgs e)
+    {
+        _atTimeText = e.Value?.ToString() ?? "";
+        TryApplyDateTimeText(_atTimeText);
+    }
+
+    private async Task OnDateTimePaste(ClipboardEventArgs _)
+    {
+        await Task.Delay(10);
+        TryApplyDateTimeText(_atTimeText);
+    }
+
+    private void TryApplyDateTimeText(string raw)
+    {
+        var trimmed = (raw ?? "").Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            _atTimeError = "";
+            return;
+        }
+
+        string[] formats =
+        [
+            "yyyy-MM-dd HH:mm",
+            "yyyy-MM-ddTHH:mm",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-ddTHH:mm:ss",
+            "yyyy/MM/dd HH:mm",
+            "MM/dd/yyyy HH:mm"
+        ];
+
+        if (DateTime.TryParseExact(trimmed, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            || DateTime.TryParse(trimmed, CultureInfo.CurrentCulture, DateTimeStyles.None, out parsed)
+            || DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed))
+        {
+            _atTime = parsed;
+            _atTimeError = "";
+        }
+        else
+        {
+            _atTimeError = "Invalid datetime";
+        }
+    }
+
+    private void SaveRecord()
+    {
+        var normalizedType = RecordTypes.Normalize(_recordType);
+        var isCheckpoint = normalizedType == RecordTypes.Checkpoint;
+
+        var units = isCheckpoint ? 0 : _units;
+        var carbs = isCheckpoint ? 0 : _carbs;
+        var duration = isCheckpoint ? 0 : (_duration > 0 ? _duration : Settings.Current.DurationHours);
+
+        var rec = new InjectionRecord(
+            Guid.NewGuid(),
+            new DateTimeOffset(_atTime),
+            units,
+            duration,
+            carbs,
+            _purpose,
+            _glucose,
+            normalizedType);
+
+        Store.AppendDeduplicated(rec);
+        Bus.Notify("created");
+        RefreshAll();
+    }
+
+    [JSInvokable]
+    public void DeleteRecordFromJs(string idText)
+    {
+        if (Guid.TryParse(idText, out var id))
+        {
+            DeleteRecord(id);
+        }
+    }
+
+    private void DeleteRecord(Guid id)
+    {
+        Store.DeleteById(id);
+        Bus.Notify("deleted");
+        RefreshAll();
+    }
+
+    private void SetFilter(string type)
+    {
+        _filterType = type;
+        RefreshAll();
+    }
+
+    private void OnSearchInput(ChangeEventArgs e)
+    {
+        _search = e.Value?.ToString() ?? "";
+        _needsGridRender = true;
+    }
+
+    private void PrevDay() { _summaryDate = _summaryDate.AddDays(-1); LoadSummary(); }
+    private void NextDay() { _summaryDate = _summaryDate.AddDays(1); LoadSummary(); }
+
+    private void LoadSummary()
+        => _summary = Store.GetOrComputeDailySummary(_summaryDate.ToString("yyyy-MM-dd"));
+
+    private void RefreshAll()
+    {
+        var now = DateTimeOffset.Now;
+        var cfg = Settings.Current;
+        _items = Store.QueryRange(null, null, deduplicate: true, recordType: _filterType == "all" ? null : _filterType);
+        var inj24h = Store.QueryRange(now.AddHours(-24), now, deduplicate: true, recordType: RecordTypes.InsulinInject);
+        _rolling24h = Math.Round(inj24h.Sum(x => x.Units), 2);
+        _iob = InsulinCalculator.EstimateIobDetailed(inj24h, now, cfg);
+        LoadSummary();
+        _needsGridRender = true;
+    }
+
+    private async Task RenderTabulatorAsync()
+    {
+        var rows = FilteredItems.Select(item => new
+        {
+            id = item.Id.ToString(),
+            timestamp = item.Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
+            recordType = item.RecordType,
+            glucose = item.GlucoseMmol.ToString("F1", CultureInfo.InvariantCulture),
+            units = item.RecordType == RecordTypes.Checkpoint ? "-" : item.Units.ToString("F1", CultureInfo.InvariantCulture),
+            carbs = item.RecordType == RecordTypes.Checkpoint ? "-" : item.CarbsGrams.ToString("F0", CultureInfo.InvariantCulture),
+            purpose = item.Purpose ?? ""
+        }).ToArray();
+
+        await JS.InvokeVoidAsync("insulinTabulator.render", "records-tabulator", rows, _dotNetRef);
+    }
+
+    private async Task ImportCsv(InputFileChangeEventArgs e)
+    {
+        using var stream = e.File.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024);
+        using var sr = new StreamReader(stream);
+        var text = await sr.ReadToEndAsync();
+        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length <= 1) { _importStatus = "Empty CSV"; return; }
+
+        var header = I18nService.ParseCsvLine(lines[0].TrimStart('\uFEFF')).Select(h => h.Trim().ToLowerInvariant()).ToList();
+        int Idx(params string[] names) => header.FindIndex(h => names.Contains(h));
+        int idCol = Idx("id"), tsCol = Idx("timestamp", "time"), typeCol = Idx("recordtype", "type"),
+            uCol = Idx("units", "dose"), dCol = Idx("durationhours", "duration"),
+            cCol = Idx("carbsgrams", "carbs"), gCol = Idx("glucosemmol", "glucose", "bg"),
+            pCol = Idx("purpose", "note");
+
+        int ins = 0, dup = 0;
+        for (int i = 1; i < lines.Length; i++)
+        {
+            var cols = I18nService.ParseCsvLine(lines[i]);
+            string Get(int idx) => idx >= 0 && idx < cols.Count ? cols[idx].Trim() : "";
+            if (!DateTimeOffset.TryParse(Get(tsCol), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var ts)
+                && !DateTimeOffset.TryParse(Get(tsCol), out ts))
+                continue;
+            var id = Guid.TryParse(Get(idCol), out var g) ? g : Guid.NewGuid();
+            var rType = RecordTypes.Normalize(Get(typeCol));
+            double.TryParse(Get(uCol), NumberStyles.Any, CultureInfo.InvariantCulture, out var u);
+            double.TryParse(Get(dCol), NumberStyles.Any, CultureInfo.InvariantCulture, out var d);
+            double.TryParse(Get(cCol), NumberStyles.Any, CultureInfo.InvariantCulture, out var c);
+            double.TryParse(Get(gCol), NumberStyles.Any, CultureInfo.InvariantCulture, out var gl);
+            if (d <= 0 && rType == RecordTypes.InsulinInject) d = Settings.Current.DurationHours;
+            var res = Store.AppendDeduplicated(new InjectionRecord(id, ts, u, d, c, Get(pCol), gl, rType));
+            if (res.Inserted) ins++; else dup++;
+        }
+        _importStatus = $"Inserted: {ins}, Dupes: {dup}";
+        RefreshAll();
+    }
+
+    public void Dispose()
+    {
+        _dotNetRef?.Dispose();
+    }
+}
