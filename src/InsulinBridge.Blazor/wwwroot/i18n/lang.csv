@@ -1,0 +1,30 @@
+key,zh,en
+disclaimer.top,仅供看顾人辅助演算，最终剂量须由医生/临床团队确认,Caregiver aid only; confirm final doses with clinician
+iob.details,活性胰岛素逐条明细,Active IOB Breakdown
+summary.prev,前一天,Prev
+summary.next,后一天,Next
+summary.points,点数,Points
+summary.checkpoints,复测点,Checkpoints
+summary.injections,注射次数,Injections
+summary.totalUnits,总量,Total Units
+tab.calc,合并算量,Calc
+tab.injections,记录与网格,Injections
+tab.report,图表报告,Report
+tab.settings,系统参数,Settings
+field.time,时间,Timestamp
+field.glucose,血糖 (mmol/L),Glucose (mmol/L)
+field.units,剂量 (U),Units (U)
+field.carbs,碳水 (g),Carbs (g)
+field.duration,有效时长 (h),Duration (h)
+field.purpose,备注,Purpose
+calc.windowHours,背景窗口 (h),Basal Window (h)
+calc.subtractIob,扣除 IOB,Subtract IOB
+calc.compute,计算剂量,Calculate Dose
+calc.basalGap,背景缺口,Basal Gap
+calc.mealUnits,餐时量,Meal Units
+calc.correctionUnits,校正量,Correction
+calc.finalUnits,建议总量,Suggested Total
+calc.stackingWarn,警告：注射间隔不足，存在重叠熔断风险,Warning: Interval too short; stacking risk
+hypo.rule1515,低血糖 15-15 法则：15g 快碳 -> 静候 15 分钟 -> 复测,Hypo 15-15 Rule: 15g fast carbs -> wait 15 min -> recheck
+btn.submit,提交,Submit
+btn.save,保存,Save

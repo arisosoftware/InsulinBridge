@@ -1,0 +1,29 @@
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; }
+.ib-topbar { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; background: #0f172a; color: #fff; gap: 12px; flex-wrap: wrap; }
+.ib-disclaimer { font-size: 12px; color: #fcd34d; margin-left: 10px; }
+.ib-kpi-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ib-kpi, .ib-role-badge { background: rgba(255,255,255,0.12); padding: 4px 10px; border-radius: 6px; font-size: 13px; }
+.ib-iob-wrap { position: relative; display: inline-block; }
+.ib-iob-tooltip { display: none; position: absolute; right: 0; top: 110%; z-index: 50; width: 290px; background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 8px; padding: 8px; font-size: 12px; }
+.ib-iob-wrap:hover .ib-iob-tooltip { display: block; }
+.ib-tip-row { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.ib-main { max-width: 1180px; margin: 12px auto; padding: 0 12px; }
+.ib-summary-bar { display: flex; gap: 12px; align-items: center; background: #fff; padding: 8px 12px; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 10px; flex-wrap: wrap; }
+.ib-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+.ib-tab { padding: 8px 14px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; }
+.ib-tab.active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.ib-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; }
+.ib-radio-row { display: flex; gap: 18px; margin-bottom: 10px; }
+.ib-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.ib-cell, .ib-grid-2 label { display: flex; align-items: center; gap: 8px; }
+.ib-time-group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ib-notes-row { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.ib-notes-row textarea { width: 100%; box-sizing: border-box; }
+.ib-actions, .ib-filter-bar { display: flex; gap: 8px; margin: 10px 0; flex-wrap: wrap; align-items: center; }
+.ib-btn { padding: 6px 10px; border: 1px solid #cbd5e1; background: #f1f5f9; color: #0f172a; border-radius: 6px; cursor: pointer; text-decoration: none; font-size: 13px; }
+.ib-btn-primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+.ib-alert { padding: 8px 12px; border-radius: 6px; margin: 8px 0; background: #eff6ff; border: 1px solid #bfdbfe; }
+.ib-alert-warn { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+.ib-alert-danger { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
+.ib-calc-result { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; padding: 10px; background: #f8fafc; border-radius: 6px; }
+.ib-chart-wrap { width: 100%; overflow-x: auto; }

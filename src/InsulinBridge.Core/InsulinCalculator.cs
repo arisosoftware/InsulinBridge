@@ -1,122 +1,64 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace InsulinBridge.Core;
 
 public static class InsulinCalculator
 {
-    public static string BuildDedupeKey(
-        DateTimeOffset timestamp,
-        double units,
-        double glucoseMmol,
-        double carbsGrams = 0,
-        int bucketMinutes = 5,
-        string recordType = RecordTypes.InsulinInject)
+    public static InjectionCreateCommand NormalizeAndValidate(InjectionCreateCommand cmd)
     {
-        long bucketSizeSeconds = Math.Max(60L, bucketMinutes * 60L);
-        long bucket = timestamp.ToUnixTimeSeconds() / bucketSizeSeconds;
-        string normType = RecordTypes.Normalize(recordType);
-        return $"{normType}|{bucket}|{Math.Round(units, 2):F2}|{Math.Round(glucoseMmol, 1):F1}|{Math.Round(carbsGrams, 1):F1}";
+        if (!RecordTypes.IsValid(cmd.RecordType)) throw new ArgumentException($"Invalid RecordType '{cmd.RecordType}'.");
+        if (cmd.TimestampUtc == default) throw new ArgumentException("TimestampUtc is required.");
+        var purpose = (cmd.Purpose ?? string.Empty).Trim();
+        if (cmd.RecordType == RecordTypes.Checkpoint)
+        {
+            if (cmd.GlucoseMmol is < 0.5 or > 35.0) throw new ArgumentOutOfRangeException(nameof(cmd.GlucoseMmol));
+            return cmd with { Units = 0, CarbsGrams = 0, DurationHours = 0, Purpose = purpose };
+        }
+        if (cmd.Units is <= 0 or > 100) throw new ArgumentOutOfRangeException(nameof(cmd.Units));
+        if (cmd.DurationHours is < 0 or > 24) throw new ArgumentOutOfRangeException(nameof(cmd.DurationHours));
+        if (cmd.CarbsGrams is < 0 or > 500) throw new ArgumentOutOfRangeException(nameof(cmd.CarbsGrams));
+        if (cmd.GlucoseMmol is < 0 or > 35) throw new ArgumentOutOfRangeException(nameof(cmd.GlucoseMmol));
+        return cmd with { Purpose = purpose };
     }
 
-    public static IobEstimateResult EstimateIobDetailed(
-        IReadOnlyList<InjectionRecord> history,
-        DateTimeOffset now,
-        CalculationConfig cfg)
+    public static string BuildDedupeKey(string patientId, string recordType, DateTimeOffset timestampUtc, double units, double glucoseMmol)
     {
-        double total = 0.0;
+        if (!RecordTypes.IsValid(recordType)) throw new ArgumentException($"Invalid RecordType '{recordType}'.");
+        long bucket = (long)Math.Floor(timestampUtc.ToUnixTimeSeconds() / 300.0) * 300L;
+        string raw = $"{patientId}|{recordType}|{bucket}|{Math.Round(units, 2):F2}|{Math.Round(glucoseMmol, 1):F1}";
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
+    }
+
+    public static IobEstimateResult EstimateIobDetailed(IEnumerable<InjectionRecord> history, DateTimeOffset nowUtc, CalculationConfig cfg)
+    {
         var details = new List<IobDetailItem>();
-
-        foreach (var item in history)
+        double total = 0, minElapsed = double.PositiveInfinity;
+        foreach (var rec in history)
         {
-            if (RecordTypes.Normalize(item.RecordType) != RecordTypes.InsulinInject || item.Units <= 0)
-                continue;
-
-            double duration = item.DurationHours > 0 ? item.DurationHours : cfg.DurationHours;
-            if (duration <= 0) continue;
-            double elapsedHours = (now - item.Timestamp).TotalHours;
-            if (elapsedHours <= 0 || elapsedHours >= duration)
-                continue;
-
-            double ratio = Math.Clamp(1.0 - elapsedHours / duration, 0.0, 1.0);
-            double remaining = item.Units * ratio;
-            total += remaining;
-
-            details.Add(new IobDetailItem(
-                item.Id,
-                item.Timestamp,
-                Math.Round(item.Units, 2),
-                Math.Round(elapsedHours, 2),
-                Math.Round(duration, 2),
-                Math.Round(ratio, 4),
-                Math.Round(remaining, 2),
-                item.Purpose ?? string.Empty
-            ));
+            if (rec.PatientId != cfg.PatientId || rec.RecordType != RecordTypes.InsulinInject || rec.Units <= 0 || cfg.ActionDurationHours <= 0) continue;
+            double elapsed = (nowUtc - rec.TimestampUtc).TotalHours;
+            if (elapsed < 0) continue;
+            if (elapsed < minElapsed) minElapsed = elapsed;
+            if (elapsed >= cfg.ActionDurationHours) continue;
+            double ratio = Math.Clamp(1.0 - (elapsed / cfg.ActionDurationHours), 0.0, 1.0);
+            double rem = Math.Round(rec.Units * ratio, 2);
+            total += rem;
+            details.Add(new IobDetailItem(rec.Id, rec.TimestampUtc, rec.Units, Math.Round(elapsed, 2), cfg.ActionDurationHours, Math.Round(ratio, 3), rem, Math.Abs(elapsed - cfg.PeakHours) <= 0.5, rec.Purpose));
         }
-
-        return new IobEstimateResult(Math.Round(total, 2), details.OrderByDescending(d => d.Timestamp).ToList());
+        bool blocked = !double.IsPositiveInfinity(minElapsed) && minElapsed < cfg.MinIntervalHours;
+        double? nearest = double.IsPositiveInfinity(minElapsed) ? null : Math.Round(minElapsed, 2);
+        return new IobEstimateResult(Math.Round(total, 2), details.OrderByDescending(d => d.TimestampUtc).ToList(), nearest, blocked);
     }
 
-    public static double EstimateIob(
-        IReadOnlyList<InjectionRecord> history,
-        DateTimeOffset now,
-        CalculationConfig cfg)
-        => EstimateIobDetailed(history, now, cfg).TotalIob;
-
-    public static DoseCalculationResult CalculateMergedDose(
-        DoseCalculationRequest req,
-        IReadOnlyList<InjectionRecord> history,
-        CalculationConfig cfg)
+    public static CalcResultDto CalculateMergedDose(CalcRequest req, CalculationConfig cfg, IobEstimateResult iob)
     {
-        var warnings = new List<string>();
-        var iobRes = EstimateIobDetailed(history, req.AtTime, cfg);
-        double iob = iobRes.TotalIob;
-
-        double basal = Math.Max(0.0, req.CoverageHours * cfg.BasalRatePerHour);
-        double bolus = req.CarbsGrams > 0 ? req.CarbsGrams / cfg.CarbsPerUnitIcr : 0.0;
-        double rawCorr = req.CurrentGlucoseMmol > cfg.TargetGlucoseMmol
-            ? (req.CurrentGlucoseMmol - cfg.TargetGlucoseMmol) / cfg.CorrectionFactorMmolPerUnit
-            : 0.0;
-
-        double effectiveCorr = req.CarbsGrams < 10
-            ? Math.Max(0.0, rawCorr - iob * 0.5)
-            : rawCorr;
-
-        double total = RoundToHalfUnit(basal + bolus + effectiveCorr);
-
-        var injectionsOnly = history
-            .Where(x => RecordTypes.Normalize(x.RecordType) == RecordTypes.InsulinInject && x.Units > 0)
-            .ToList();
-
-        double? hoursSinceLast = null;
-        if (injectionsOnly.Count > 0)
-        {
-            var latest = injectionsOnly.MaxBy(x => x.Timestamp)!;
-            hoursSinceLast = Math.Round((req.AtTime - latest.Timestamp).TotalHours, 2);
-
-            if (hoursSinceLast < cfg.MinSpacingHours)
-                warnings.Add($"重叠预警：距上一针仅 {hoursSinceLast:F1}h（阈值 {cfg.MinSpacingHours:F1}h），IOB={iob:F2}U。");
-
-            var peak = latest.Timestamp.AddHours(cfg.PeakHours);
-            if (Math.Abs((req.AtTime - peak).TotalMinutes) <= 45)
-                warnings.Add($"达峰窗口：上一针接近 {peak:HH:mm} 峰值区。");
-        }
-
-        if (total > cfg.MaxSingleDoseUnits)
-            warnings.Add($"单针上限提示：{total:F1}U 超过 {cfg.MaxSingleDoseUnits:F1}U。");
-
-        if (req.CurrentGlucoseMmol < 4.0)
-            warnings.Add("低血糖优先：当前 < 4.0 mmol/L，先执行 15-15 法则。");
-
-        return new DoseCalculationResult(
-            Math.Round(basal, 1),
-            Math.Round(bolus, 1),
-            Math.Round(effectiveCorr, 1),
-            total,
-            iob,
-            iobRes.Details,
-            hoursSinceLast,
-            warnings
-        );
+        double basal = Math.Max(0, req.BasalWindowHours) * Math.Max(0, cfg.BasalRatePerHour);
+        double meal = cfg.IcrGramsPerUnit > 0 ? Math.Max(0, req.CarbsGrams) / cfg.IcrGramsPerUnit : 0;
+        double corr = (cfg.CorrectionFactorMmolPerUnit > 0 && req.CurrentGlucoseMmol > cfg.TargetGlucoseMmol) ? (req.CurrentGlucoseMmol - cfg.TargetGlucoseMmol) / cfg.CorrectionFactorMmolPerUnit : 0;
+        double sub = req.SubtractIob ? iob.TotalIob : 0;
+        double eff = Math.Max(0, basal + meal + corr - sub);
+        bool clamped = eff > cfg.MaxSingleDoseUnits;
+        return new CalcResultDto(Math.Round(basal, 1), Math.Round(meal, 1), Math.Round(corr, 1), Math.Round(sub, 2), Math.Round(Math.Min(eff, cfg.MaxSingleDoseUnits), 1), clamped, iob.IsStackingBlocked, req.CurrentGlucoseMmol is > 0 and < 3.9);
     }
-
-    public static double RoundToHalfUnit(double value)
-        => Math.Max(0.0, Math.Round(value * 2.0, MidpointRounding.AwayFromZero) / 2.0);
 }

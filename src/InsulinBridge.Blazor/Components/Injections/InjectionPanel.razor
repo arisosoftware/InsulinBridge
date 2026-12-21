@@ -1,0 +1,96 @@
+@implements IAsyncDisposable
+@inject LocalizationService Lang
+@inject ICurrentUserContext UserCtx
+@inject IRbacPolicy Rbac
+@inject IInjectionStore Store
+@inject ServerEventBus Bus
+@inject TabulatorInterop TabInterop
+
+<div class="ib-card">
+    <h3>@Lang.T("tab.injections")</h3>
+    <div class="ib-radio-row">
+        <label><input type="radio" name="ib-rtype" checked="@(_recordType == RecordTypes.InsulinInject)" @onchange="() => OnRecordTypeChanged(RecordTypes.InsulinInject)" /> @RecordTypes.InsulinInject</label>
+        <label><input type="radio" name="ib-rtype" checked="@(_recordType == RecordTypes.Checkpoint)" @onchange="() => OnRecordTypeChanged(RecordTypes.Checkpoint)" /> @RecordTypes.Checkpoint</label>
+    </div>
+    <div class="ib-grid-2">
+        <div class="ib-cell">
+            <span>@Lang.T("field.time")</span>
+            <div class="ib-time-group">
+                <input @ref="_pickerRef" type="datetime-local" value="@_pickerValue" @onchange="OnPickerChange" />
+                <input type="text" value="@_timeText" @oninput="OnTimeTextInput" placeholder="yyyy-MM-dd HH:mm" />
+                <button type="button" class="ib-btn" @onclick="ConfirmTimeAsync">Confirm</button>
+                <button type="button" class="ib-btn" @onclick="SetNow">Now</button>
+            </div>
+        </div>
+        <div class="ib-cell"><span>@Lang.T("field.glucose")</span><input type="number" step="0.1" @bind="_glucose" /></div>
+        @if (_recordType == RecordTypes.InsulinInject)
+        {
+            <div class="ib-cell"><span>@Lang.T("field.units")</span><input type="number" step="0.5" @bind="_units" /></div>
+            <div class="ib-cell"><span>@Lang.T("field.carbs")</span><input type="number" step="1" @bind="_carbs" /></div>
+            <div class="ib-cell"><span>@Lang.T("field.duration")</span><input type="number" step="0.5" @bind="_duration" /></div>
+        }
+    </div>
+    <div class="ib-notes-row"><label>@Lang.T("field.purpose")</label><textarea rows="3" @bind="_purpose"></textarea></div>
+    @if (!string.IsNullOrEmpty(_error)) { <div class="ib-alert ib-alert-danger">@_error</div> }
+    <div class="ib-actions">
+        <button type="button" class="ib-btn ib-btn-primary" @onclick="SubmitAsync">@Lang.T("btn.submit")</button>
+        <label><input type="radio" name="ib-lim" checked="@(!_limitEnabled)" @onchange="() => _limitEnabled = false" /> Unlimited</label>
+        <label><input type="radio" name="ib-lim" checked="@_limitEnabled" @onchange="() => _limitEnabled = true" /> Limit to</label>
+        <input type="number" min="1" max="10000" style="width:90px" @bind="_exportLimit" />
+        <a class="ib-btn" href="@ExportUrl("csv")">Export CSV</a>
+        <a class="ib-btn" href="@ExportUrl("json")">Export JSON</a>
+        <InputFile OnChange="HandleCsvImport" accept=".csv" />
+    </div>
+    @if (!string.IsNullOrEmpty(_importStatus)) { <div class="ib-alert">@_importStatus</div> }
+    <div class="ib-filter-bar">
+        <button type="button" class="ib-btn" @onclick='() => ApplyFilter("all", _search)'>All</button>
+        <button type="button" class="ib-btn" @onclick='() => ApplyFilter(RecordTypes.Checkpoint, _search)'>Checkpoints Only</button>
+        <button type="button" class="ib-btn" @onclick='() => ApplyFilter(RecordTypes.InsulinInject, _search)'>Injections Only</button>
+        <input type="text" placeholder="Search purpose..." value="@_search" @oninput="OnSearchInput" />
+    </div>
+    <div id="ib-tabulator-grid"></div>
+</div>
+
+@code {
+    private ElementReference _pickerRef;
+    private string _recordType = RecordTypes.InsulinInject;
+    private string _pickerValue = DateTime.Now.ToString("yyyy-MM-ddTHH:mm");
+    private string _timeText = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+    private double _glucose = 10.0, _units = 5.0, _carbs = 0.0, _duration = 4.0;
+    private string _purpose = ""; private string? _error, _importStatus;
+    private bool _limitEnabled = true; private int _exportLimit = 1000;
+    private string _filterType = "all", _search = "";
+    private DotNetObjectReference<InjectionPanel>? _dotNetRef; private IDisposable? _sub;
+
+    private string ExportUrl(string fmt) => $"/api/injections/export?patientId={Uri.EscapeDataString(UserCtx.Current.PatientId)}&format={fmt}" + (_limitEnabled ? $"&limit={_exportLimit}" : "");
+    protected override Task OnInitializedAsync() { Lang.OnLangChanged += OnLangChanged; _sub = Bus.Subscribe(e => { if (e.Type is "injection.created" or "injection.updated" or "injection.deleted" or "data.imported") _ = InvokeAsync(ReloadGridAsync); }); return Task.CompletedTask; }
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) { _dotNetRef = DotNetObjectReference.Create(this); await ReloadGridAsync(); } }
+    private void OnRecordTypeChanged(string t) { _recordType = t; if (t == RecordTypes.Checkpoint) { _units = 0; _carbs = 0; _duration = 0; } StateHasChanged(); }
+    private void OnPickerChange(ChangeEventArgs e) { var v = e.Value?.ToString(); if (!string.IsNullOrWhiteSpace(v)) { _pickerValue = v; _timeText = v.Replace('T', ' '); } }
+    private void OnTimeTextInput(ChangeEventArgs e) { _timeText = e.Value?.ToString() ?? ""; if (DateTime.TryParse(_timeText, out var dt)) _pickerValue = dt.ToString("yyyy-MM-ddTHH:mm"); }
+    private async Task ConfirmTimeAsync() { var v = await TabInterop.CommitAndBlurDatetimeAsync(_pickerRef); if (!string.IsNullOrWhiteSpace(v)) { _pickerValue = v; _timeText = v.Replace('T', ' '); } }
+    private void SetNow() { var n = DateTime.Now; _pickerValue = n.ToString("yyyy-MM-ddTHH:mm"); _timeText = n.ToString("yyyy-MM-dd HH:mm"); }
+    private async Task SubmitAsync()
+    {
+        _error = null; var u = UserCtx.Current;
+        if (!Rbac.HasPermission(u, Permissions.RecordsWrite, u.PatientId)) { _error = "RBAC denied"; return; }
+        if (!DateTime.TryParse(_pickerValue, out var dt)) { _error = "Invalid timestamp"; return; }
+        var ts = new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Local)).ToUniversalTime();
+        try { var res = await Store.AppendDeduplicatedAsync(new InjectionCreateCommand(u.PatientId, _recordType, ts, _units, _carbs, _duration, _glucose, _purpose)); if (res.Status == "Inserted" && res.Record is not null) { Bus.Publish("injection.created", u.PatientId, res.Record); _purpose = ""; } else _error = "Duplicate skipped."; }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+    private async Task ApplyFilter(string rt, string s) { _filterType = rt; _search = s; await TabInterop.SetFilterAsync("ib-tabulator-grid", rt, s); }
+    private Task OnSearchInput(ChangeEventArgs e) => ApplyFilter(_filterType, e.Value?.ToString() ?? "");
+    private async Task ReloadGridAsync() { if (_dotNetRef is null) return; var rows = await Store.QueryRangeAsync(UserCtx.Current.PatientId, limit: 500); await TabInterop.InitOrReplaceAsync("ib-tabulator-grid", rows, Lang.CurrentLang, _dotNetRef); }
+    [JSInvokable] public async Task OnRowDelete(long id) { var u = UserCtx.Current; if (Rbac.HasPermission(u, Permissions.RecordsDelete, u.PatientId) && await Store.DeleteAsync(id, u.PatientId)) Bus.Publish("injection.deleted", u.PatientId, new { id }); }
+    private async Task HandleCsvImport(InputFileChangeEventArgs e)
+    {
+        var u = UserCtx.Current; if (!Rbac.HasPermission(u, Permissions.DataImport, u.PatientId)) { _importStatus = "RBAC denied"; return; }
+        using var r = new StreamReader(e.File.OpenReadStream(5 * 1024 * 1024)); var rows = new List<(int, InjectionCreateCommand)>(); int line = 0;
+        while (await r.ReadLineAsync() is { } text) { line++; if (line == 1 && text.StartsWith("RecordType", StringComparison.OrdinalIgnoreCase)) continue; var cols = text.Split(','); if (cols.Length < 6 || !DateTimeOffset.TryParse(cols[1], out var ts)) continue; rows.Add((line, new InjectionCreateCommand(u.PatientId, cols[0].Trim(), ts.ToUniversalTime(), double.TryParse(cols[2], out var un) ? un : 0, double.TryParse(cols[3], out var c) ? c : 0, double.TryParse(cols[4], out var d) ? d : 0, double.TryParse(cols[5], out var g) ? g : 0, cols.Length > 6 ? string.Join(",", cols.Skip(6)) : ""))); }
+        var res = await Store.ImportRecordsAsync(u.PatientId, rows); _importStatus = $"Total={res.Total}, Inserted={res.Inserted}, Duplicates={res.Duplicates}, Errors={res.Errors.Count}";
+        if (res.Inserted > 0) Bus.Publish("data.imported", u.PatientId, res);
+    }
+    private void OnLangChanged() => _ = InvokeAsync(ReloadGridAsync);
+    public async ValueTask DisposeAsync() { Lang.OnLangChanged -= OnLangChanged; _sub?.Dispose(); try { await TabInterop.DestroyAsync("ib-tabulator-grid"); } catch { } _dotNetRef?.Dispose(); }
+}

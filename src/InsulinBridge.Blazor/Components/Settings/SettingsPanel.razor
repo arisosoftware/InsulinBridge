@@ -1,0 +1,44 @@
+@inject LocalizationService Lang
+@inject ICurrentUserContext UserCtx
+@inject IRbacPolicy Rbac
+@inject IInjectionStore Store
+@inject ServerEventBus Bus
+
+<div class="ib-card">
+    <h3>@Lang.T("tab.settings")</h3>
+    @if (_cfg is not null)
+    {
+        <div class="ib-grid-2">
+            <label><span>Basal U/h</span><input type="number" step="0.1" @bind="_cfg.BasalRatePerHour" /></label>
+            <label><span>ICR (g/U)</span><input type="number" step="0.5" @bind="_cfg.IcrGramsPerUnit" /></label>
+            <label><span>ISF (mmol/U)</span><input type="number" step="0.5" @bind="_cfg.CorrectionFactorMmolPerUnit" /></label>
+            <label><span>Target BG</span><input type="number" step="0.5" @bind="_cfg.TargetGlucoseMmol" /></label>
+            <label><span>Max Single Dose</span><input type="number" step="0.5" @bind="_cfg.MaxSingleDoseUnits" /></label>
+            <label><span>IOB Duration (h)</span><input type="number" step="0.5" @bind="_cfg.ActionDurationHours" /></label>
+            <label><span>Min Interval (h)</span><input type="number" step="0.5" @bind="_cfg.MinIntervalHours" /></label>
+            <label><span>Role (RBAC Stub)</span><select @bind="_selectedRole"><option value="Viewer">Viewer</option><option value="Caregiver">Caregiver</option><option value="Clinician">Clinician</option><option value="Admin">Admin</option></select></label>
+        </div>
+        <button type="button" class="ib-btn ib-btn-primary" @onclick="SaveAsync">@Lang.T("btn.save")</button>
+        @if (!string.IsNullOrEmpty(_msg)) { <span style="margin-left:8px">@_msg</span> }
+    }
+</div>
+
+@code {
+    private MutableConfig? _cfg; private string _selectedRole = "Caregiver"; private string? _msg;
+    protected override async Task OnInitializedAsync() { var c = await Store.GetConfigAsync(UserCtx.Current.PatientId); _cfg = MutableConfig.From(c); _selectedRole = UserCtx.Current.Roles.FirstOrDefault().ToString(); }
+    private async Task SaveAsync()
+    {
+        if (_cfg is null) return; var u = UserCtx.Current;
+        if (Enum.TryParse<UserRole>(_selectedRole, out var role)) UserCtx.SetUser(u with { Roles = new HashSet<UserRole> { role } });
+        if (!Rbac.HasPermission(UserCtx.Current, Permissions.SettingsWrite, u.PatientId) && role != UserRole.Admin) { _msg = "Role updated; saving thresholds requires Clinician/Admin."; return; }
+        await Store.SaveConfigAsync(_cfg.ToRecord()); Bus.Publish("settings.updated", u.PatientId, _cfg.ToRecord()); _msg = "Saved.";
+    }
+    private sealed class MutableConfig
+    {
+        public string PatientId { get; set; } = "patient-default"; public double BasalRatePerHour { get; set; } public double IcrGramsPerUnit { get; set; }
+        public double CorrectionFactorMmolPerUnit { get; set; } public double TargetGlucoseMmol { get; set; } public double MaxSingleDoseUnits { get; set; }
+        public double ActionDurationHours { get; set; } public double PeakHours { get; set; } public double MinIntervalHours { get; set; } public string TimeZoneId { get; set; } = "America/Toronto";
+        public static MutableConfig From(CalculationConfig c) => new() { PatientId = c.PatientId, BasalRatePerHour = c.BasalRatePerHour, IcrGramsPerUnit = c.IcrGramsPerUnit, CorrectionFactorMmolPerUnit = c.CorrectionFactorMmolPerUnit, TargetGlucoseMmol = c.TargetGlucoseMmol, MaxSingleDoseUnits = c.MaxSingleDoseUnits, ActionDurationHours = c.ActionDurationHours, PeakHours = c.PeakHours, MinIntervalHours = c.MinIntervalHours, TimeZoneId = c.TimeZoneId };
+        public CalculationConfig ToRecord() => new(PatientId, BasalRatePerHour, IcrGramsPerUnit, CorrectionFactorMmolPerUnit, TargetGlucoseMmol, MaxSingleDoseUnits, ActionDurationHours, PeakHours, MinIntervalHours, TimeZoneId);
+    }
+}
