@@ -16,7 +16,14 @@
         <div class="ib-cell">
             <span>@Lang.T("field.time")</span>
             <div class="ib-time-group">
-                <input @ref="_pickerRef" type="datetime-local" value="@_pickerValue" @onchange="OnPickerChange" />
+                <input @ref="_pickerRef"
+                    type="datetime-local"
+                    value="@_pickerValue"
+                    @onchange="OnPickerChange"
+                    class="ib-picker-hidden"
+                    tabindex="-1"
+                    aria-hidden="true" />
+                <button type="button" class="ib-btn ib-picker-btn" @onclick="OpenPickerAsync">📅</button>
                 <input type="text" value="@_timeText" @oninput="OnTimeTextInput" placeholder="yyyy-MM-dd HH:mm" />
                 <button type="button" class="ib-btn" @onclick="ConfirmTimeAsync">Confirm</button>
                 <button type="button" class="ib-btn" @onclick="SetNow">Now</button>
@@ -96,6 +103,18 @@
 
     public async Task OnActivatedAsync()
     {
-    await ReloadGridAsync();
+        await ReloadGridAsync();
+    }
+
+    private async Task OpenPickerAsync()
+    {
+        try
+        {
+            await TabInterop.OpenPickerAsync(_pickerRef);
+        }
+        catch (JSException)
+        {
+            // 非用户手势、预渲染或旧浏览器不支持 showPicker 时兜底
+        }
     }
 }

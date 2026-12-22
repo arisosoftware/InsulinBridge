@@ -483,3 +483,18 @@ input[type="radio"] {
     color: #475569;
 }
 
+
+.ib-picker-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.ib-picker-btn {
+    width: 50px;
+    min-width: 50px;
+    padding: 0;
+    flex: 0 0 50px;
+}
