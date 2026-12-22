@@ -1,28 +1,47 @@
 @inherits LayoutComponentBase
-@inject CsvLocalizationService L
 @implements IDisposable
+@inject LocalizationService Lang
+@inject ICurrentUserContext UserCtx
+@inject IInjectionStore Store
+@inject ServerEventBus Bus
 
-<div class="shell">
-  <header class="topbar">
-    <h2>@L.T("app_title")</h2>
-    <nav class="nav-links">
-      <NavLink href="" Match="NavLinkMatch.All">@L.T("nav_injections")</NavLink>
-      <NavLink href="calc">@L.T("nav_calc")</NavLink>
-      <NavLink href="report">@L.T("nav_report")</NavLink>
-      <NavLink href="settings">@L.T("nav_settings")</NavLink>
-    </nav>
-    <select value="@L.CurrentLang" @onchange="OnLangChanged">
-      <option value="zh">中文</option>
-      <option value="en">English</option>
-    </select>
-  </header>
-  <main class="content">
-    @Body
-  </main>
+<div class="ib-shell">
+    <header class="ib-topbar">
+        <div class="ib-brand">
+            <strong>InsulinBridge v2</strong>
+            <span class="ib-disclaimer">@Lang.T("disclaimer.top")</span>
+        </div>
+        <div class="ib-kpi-group">
+            <IobHoverBadge IobResult="_iob" />
+            <span class="ib-role-badge">RBAC: @string.Join(",", UserCtx.Current.Roles)</span>
+            <button type="button" class="ib-btn @(Lang.CurrentLang == "zh" ? "ib-btn-primary" : "")" @onclick='() => Lang.SetLanguage("zh")'>中文</button>
+            <button type="button" class="ib-btn @(Lang.CurrentLang == "en" ? "ib-btn-primary" : "")" @onclick='() => Lang.SetLanguage("en")'>EN</button>
+        </div>
+    </header>
+    <main class="ib-main">@Body</main>
 </div>
 
 @code {
-    protected override void OnInitialized() => L.OnLanguageChanged += StateHasChanged;
-    private void OnLangChanged(ChangeEventArgs e) => L.SetLanguage(e.Value?.ToString() ?? "zh");
-    public void Dispose() => L.OnLanguageChanged -= StateHasChanged;
+    private IobEstimateResult? _iob;
+    private IDisposable? _sub;
+    protected override async Task OnInitializedAsync()
+    { 
+        Lang.OnLangChanged += Refresh;
+        //_sub = Bus.Subscribe(_ => { _ = InvokeAsync(RefreshIobAsync); });   
+        // 注意：只有Action<BridgeEvent>不能直接返回Task，所以下面这行才对：
+        _sub = Bus.Subscribe(_ => InvokeAsync(RefreshIobAsync));
+
+        await RefreshIobAsync();
+    }
+    private async Task RefreshIobAsync()
+    {
+        var pid = UserCtx.Current.PatientId;
+        var cfg = await Store.GetConfigAsync(pid);
+        var hist = await Store.QueryRangeAsync(pid, DateTimeOffset.UtcNow.AddHours(-24), DateTimeOffset.UtcNow.AddHours(1));
+        _iob = InsulinCalculator.EstimateIobDetailed(hist, DateTimeOffset.UtcNow, cfg);
+        StateHasChanged();
+    }
+    
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() { Lang.OnLangChanged -= Refresh; _sub?.Dispose(); }
 }

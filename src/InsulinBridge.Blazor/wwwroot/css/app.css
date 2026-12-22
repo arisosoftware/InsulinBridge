@@ -1,0 +1,485 @@
+:root {
+    --ib-primary: #0284c7;
+    --ib-primary-hover: #0369a1;
+    --ib-primary-soft: #e0f2fe;
+    --ib-bg: #f1f5f9;
+    --ib-surface: #ffffff;
+    --ib-border: #e2e8f0;
+    --ib-text: #0f172a;
+    --ib-text-muted: #64748b;
+    --ib-danger-bg: #fef2f2;
+    --ib-danger-border: #fecaca;
+    --ib-danger-text: #b91c1c;
+    --ib-warn-bg: #fffbeb;
+    --ib-warn-border: #fde68a;
+    --ib-warn-text: #b45309;
+    --ib-radius: 12px;
+    --ib-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background-color: var(--ib-bg);
+    color: var(--ib-text);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* 顶部导航栏 */
+.ib-topbar {
+    background: var(--ib-surface);
+    border-bottom: 1px solid var(--ib-border);
+    padding: 0.75rem 1.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+}
+
+.ib-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.ib-brand strong {
+    font-size: 1.15rem;
+    color: var(--ib-primary);
+    letter-spacing: -0.02em;
+}
+
+.ib-disclaimer {
+    font-size: 0.78rem;
+    color: var(--ib-text-muted);
+    background: #f8fafc;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    border: 1px solid var(--ib-border);
+}
+
+.ib-kpi-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.ib-role-badge {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #475569;
+    background: #f1f5f9;
+    padding: 0.25rem 0.65rem;
+    border-radius: 6px;
+}
+
+/* IOB 徽章与悬浮提示 */
+.ib-iob-wrap {
+    position: relative;
+    display: inline-block;
+}
+
+.ib-kpi {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: var(--ib-primary-soft);
+    color: #0369a1;
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    font-size: 0.88rem;
+    cursor: help;
+}
+
+.ib-iob-tooltip {
+    display: none;
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    min-width: 260px;
+    background: #1e293b;
+    color: #f8fafc;
+    padding: 0.75rem;
+    border-radius: 10px;
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.15);
+    font-size: 0.82rem;
+    z-index: 100;
+}
+
+.ib-iob-wrap:hover .ib-iob-tooltip {
+    display: block;
+}
+
+.ib-tip-title {
+    font-weight: 600;
+    border-bottom: 1px solid #334155;
+    padding-bottom: 0.35rem;
+    margin-bottom: 0.45rem;
+    color: #38bdf8;
+}
+
+.ib-tip-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.2rem 0;
+}
+
+/* 主体容器 */
+.ib-main {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 1.25rem 1rem 3rem;
+}
+
+/* 每日摘要栏 */
+.ib-summary-bar {
+    background: var(--ib-surface);
+    border: 1px solid var(--ib-border);
+    border-radius: var(--ib-radius);
+    padding: 0.75rem 1.25rem;
+    margin-bottom: 1.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
+    box-shadow: var(--ib-shadow);
+}
+
+.ib-summary-bar strong {
+    font-size: 1rem;
+    min-width: 100px;
+    text-align: center;
+}
+
+.ib-summary-bar span {
+    font-size: 0.9rem;
+    color: var(--ib-text-muted);
+    background: #f8fafc;
+    padding: 0.25rem 0.65rem;
+    border-radius: 6px;
+}
+
+.ib-summary-bar span b {
+    color: var(--ib-text);
+}
+
+/* 分段式 Tab 导航 */
+.ib-tabs {
+    display: flex;
+    background: #e2e8f0;
+    padding: 0.3rem;
+    border-radius: 11px;
+    gap: 0.3rem;
+    margin-bottom: 1.25rem;
+    overflow-x: auto;
+}
+
+.ib-tab {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: #475569;
+    font-size: 0.92rem;
+    font-weight: 600;
+    padding: 0.6rem 1rem;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    white-space: nowrap;
+}
+
+.ib-tab:hover:not(.active) {
+    color: var(--ib-text);
+    background: rgba(255, 255, 255, 0.55);
+}
+
+.ib-tab.active {
+    background: var(--ib-surface);
+    color: var(--ib-primary);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+/* 面板显隐（保留输入状态） */
+.ib-panel {
+    display: none;
+}
+
+.ib-panel.active {
+    display: block;
+    animation: panelFade 0.18s ease-out;
+}
+
+@keyframes panelFade {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* 卡片容器 */
+.ib-card {
+    background: var(--ib-surface);
+    border: 1px solid var(--ib-border);
+    border-radius: var(--ib-radius);
+    padding: 1.5rem;
+    box-shadow: var(--ib-shadow);
+}
+
+.ib-card h3 {
+    margin: 0 0 1.25rem 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--ib-text);
+    border-bottom: 1px solid var(--ib-border);
+    padding-bottom: 0.75rem;
+}
+
+/* 表单网格与控件 */
+.ib-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1rem 1.25rem;
+    margin-bottom: 1.25rem;
+}
+
+.ib-grid-2 label,
+.ib-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: #334155;
+}
+
+input[type="text"],
+input[type="number"],
+input[type="datetime-local"],
+select,
+textarea {
+    width: 100%;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 0.92rem;
+    color: var(--ib-text);
+    background-color: #ffffff;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+    outline: none;
+    border-color: var(--ib-primary);
+    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--ib-primary);
+    cursor: pointer;
+}
+
+.ib-radio-row {
+    display: flex;
+    gap: 1.5rem;
+    margin-bottom: 1.25rem;
+    padding: 0.65rem 1rem;
+    background: #f8fafc;
+    border-radius: 8px;
+    border: 1px solid var(--ib-border);
+}
+
+.ib-radio-row label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+
+.ib-time-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.ib-time-group input {
+    flex: 1;
+    min-width: 150px;
+}
+
+.ib-notes-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-bottom: 1.25rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: #334155;
+}
+
+/* 按钮体系 */
+.ib-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.5rem 0.95rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: #334155;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    cursor: pointer;
+    text-decoration: none;
+    transition: all 0.15s ease;
+}
+
+.ib-btn:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+    color: var(--ib-text);
+}
+
+.ib-btn-primary {
+    background: var(--ib-primary);
+    border-color: var(--ib-primary);
+    color: #ffffff;
+}
+
+.ib-btn-primary:hover {
+    background: var(--ib-primary-hover);
+    border-color: var(--ib-primary-hover);
+    color: #ffffff;
+}
+
+.ib-actions,
+.ib-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+    margin-bottom: 1.25rem;
+}
+
+.ib-filter-bar input[type="text"] {
+    max-width: 240px;
+}
+
+.ib-filter-bar select {
+    width: auto;
+}
+
+/* 提示框与计算结果面板 */
+.ib-alert {
+    padding: 0.75rem 1rem;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    font-weight: 500;
+    margin: 1rem 0;
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+}
+
+.ib-alert-danger {
+    background: var(--ib-danger-bg);
+    border-color: var(--ib-danger-border);
+    color: var(--ib-danger-text);
+}
+
+.ib-alert-warn {
+    background: var(--ib-warn-bg);
+    border-color: var(--ib-warn-border);
+    color: var(--ib-warn-text);
+}
+
+.ib-calc-result {
+    margin-top: 1.25rem;
+    padding: 1.25rem;
+    background: #f0f9ff;
+    border: 1px solid #bae6fd;
+    border-radius: 10px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 0.75rem;
+}
+
+.ib-calc-result div {
+    font-size: 0.92rem;
+    color: #0369a1;
+}
+
+.ib-calc-result b {
+    display: block;
+    font-size: 1.25rem;
+    color: #0c4a6e;
+    margin-top: 0.15rem;
+}
+
+/* 图表容器 */
+.ib-chart-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--ib-border);
+    border-radius: 10px;
+    padding: 0.75rem;
+    background: #ffffff;
+}
+
+/* Tabulator 现代浅色主题覆写 */
+#ib-tabulator-grid.tabulator {
+    background-color: #ffffff;
+    border: 1px solid var(--ib-border);
+    border-radius: 10px;
+    font-size: 0.88rem;
+}
+
+#ib-tabulator-grid .tabulator-header {
+    background-color: #f8fafc;
+    border-bottom: 1px solid var(--ib-border);
+    color: #475569;
+}
+
+#ib-tabulator-grid .tabulator-header .tabulator-col {
+    background-color: #f8fafc;
+    border-right: 1px solid var(--ib-border);
+    padding: 4px 0;
+}
+
+#ib-tabulator-grid .tabulator-row {
+    border-bottom: 1px solid #f1f5f9;
+    min-height: 36px;
+}
+
+#ib-tabulator-grid .tabulator-row.tabulator-row-even {
+    background-color: #fafaf9;
+}
+
+#ib-tabulator-grid .tabulator-row.tabulator-selectable:hover {
+    background-color: #f0f9ff;
+}
+
+#ib-tabulator-grid .tabulator-cell {
+    border-right: 1px solid #f1f5f9;
+    padding: 8px 10px;
+}
+
+#ib-tabulator-grid .tabulator-footer {
+    background-color: #f8fafc;
+    border-top: 1px solid var(--ib-border);
+    color: #475569;
+}
+

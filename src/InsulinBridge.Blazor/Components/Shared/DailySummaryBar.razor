@@ -1,0 +1,31 @@
+@implements IDisposable
+@inject LocalizationService Lang
+@inject ICurrentUserContext UserCtx
+@inject IInjectionStore Store
+@inject ServerEventBus Bus
+
+<section class="ib-summary-bar">
+    <button type="button" class="ib-btn" @onclick="PrevDay">&lt; @Lang.T("summary.prev")</button>
+    <strong>@_dateKey</strong>
+    <button type="button" class="ib-btn" @onclick="NextDay">@Lang.T("summary.next") &gt;</button>
+    @if (_summary is not null)
+    {
+        <span>@Lang.T("summary.points"): <b>@_summary.DataPointCount</b></span>
+        <span>@Lang.T("summary.checkpoints"): <b>@_summary.CheckpointCount</b></span>
+        <span>@Lang.T("summary.injections"): <b>@_summary.InjectionCount</b></span>
+        <span>@Lang.T("summary.totalUnits"): <b>@_summary.TotalInsulinUnits U</b></span>
+    }
+</section>
+
+@code {
+    private DateOnly _selectedDate = DateOnly.FromDateTime(DateTime.Now);
+    private string _dateKey => _selectedDate.ToString("yyyy-MM-dd");
+    private DailySummary? _summary;
+    private IDisposable? _sub;
+    protected override async Task OnInitializedAsync() { Lang.OnLangChanged += Refresh; _sub = Bus.Subscribe(e => { if (e.Type is "injection.created" or "injection.updated" or "injection.deleted" or "data.imported") _ = InvokeAsync(LoadAsync); }); await LoadAsync(); }
+    private async Task LoadAsync() { _summary = await Store.GetOrComputeDailySummaryAsync(UserCtx.Current.PatientId, _dateKey); StateHasChanged(); }
+    private Task PrevDay() { _selectedDate = _selectedDate.AddDays(-1); return LoadAsync(); }
+    private Task NextDay() { _selectedDate = _selectedDate.AddDays(1); return LoadAsync(); }
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() { Lang.OnLangChanged -= Refresh; _sub?.Dispose(); }
+}

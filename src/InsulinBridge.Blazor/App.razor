@@ -1,0 +1,20 @@
+@namespace InsulinBridge.Blazor.Components
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>InsulinBridge v2</title>
+    <link rel="stylesheet" href="https://unpkg.com/tabulator-tables@6.3.0/dist/css/tabulator.min.css" />
+    <link rel="stylesheet" href="css/app.css" />
+    <HeadOutlet @rendermode="RenderMode.InteractiveServer" />
+</head>
+<body>
+    <Routes @rendermode="RenderMode.InteractiveServer" />
+    <script src="https://unpkg.com/tabulator-tables@6.3.0/dist/js/tabulator.min.js"></script>
+    <script src="js/datetime-interop.js"></script>
+    <script src="js/tabulator-interop.js"></script>
+    <script src="js/report-chart.js"></script>
+    <script src="_framework/blazor.web.js"></script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+@inject LocalizationService Lang
+@inject ICurrentUserContext UserCtx
+@inject IInjectionStore Store
+
+<div class="ib-card">
+    <h3>@Lang.T("tab.calc")</h3>
+    <div class="ib-grid-2">
+        <label><span>@Lang.T("field.glucose")</span><input type="number" step="0.1" @bind="_glucose" /></label>
+        <label><span>@Lang.T("field.carbs")</span><input type="number" step="1" @bind="_carbs" /></label>
+        <label><span>@Lang.T("calc.windowHours")</span><input type="number" step="0.5" @bind="_windowHours" /></label>
+        <label><span>@Lang.T("calc.subtractIob")</span><input type="checkbox" @bind="_subtractIob" /></label>
+    </div>
+    <button type="button" class="ib-btn ib-btn-primary" @onclick="ComputeAsync">@Lang.T("calc.compute")</button>
+    @if (_result is not null)
+    {
+        if (_result.IsHypoRisk) { <div class="ib-alert ib-alert-danger">@Lang.T("hypo.rule1515")</div> }
+        if (_result.StackingWarning) { <div class="ib-alert ib-alert-warn">@Lang.T("calc.stackingWarn")</div> }
+        <div class="ib-calc-result">
+            <div>@Lang.T("calc.basalGap"): <b>@_result.BasalGapUnits U</b></div>
+            <div>@Lang.T("calc.mealUnits"): <b>@_result.MealUnits U</b></div>
+            <div>@Lang.T("calc.correctionUnits"): <b>@_result.CorrectionUnits U</b></div>
+            <div>@Lang.T("calc.finalUnits"): <b>@_result.FinalSuggestedUnits U</b> @(_result.WasClamped ? "(CLAMPED)" : "")</div>
+        </div>
+    }
+</div>
+
+@code {
+    private double _glucose = 13.4, _carbs = 30, _windowHours = 3.0;
+    private bool _subtractIob;
+    private CalcResultDto? _result;
+    private async Task ComputeAsync()
+    {
+        var pid = UserCtx.Current.PatientId; var cfg = await Store.GetConfigAsync(pid);
+        var hist = await Store.QueryRangeAsync(pid, DateTimeOffset.UtcNow.AddHours(-24), DateTimeOffset.UtcNow.AddHours(1));
+        var iob = InsulinCalculator.EstimateIobDetailed(hist, DateTimeOffset.UtcNow, cfg);
+        _result = InsulinCalculator.CalculateMergedDose(new CalcRequest(_glucose, _carbs, _windowHours, _subtractIob), cfg, iob);
+    }
+}

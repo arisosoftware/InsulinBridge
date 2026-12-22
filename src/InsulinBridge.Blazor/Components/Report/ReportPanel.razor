@@ -1,0 +1,51 @@
+@implements IDisposable
+@inject IJSRuntime JS
+@inject LocalizationService Lang
+@inject ICurrentUserContext UserCtx
+@inject IInjectionStore Store
+@inject ServerEventBus Bus
+
+<div class="ib-card">
+    <h3>@Lang.T("tab.report")</h3>
+    <div class="ib-filter-bar">
+        <label>From <input type="datetime-local" @bind="_fromLocal" /></label>
+        <label>To <input type="datetime-local" @bind="_toLocal" /></label>
+        <select @bind="_recordType">
+            <option value="all">All</option>
+            <option value="@RecordTypes.InsulinInject">@RecordTypes.InsulinInject</option>
+            <option value="@RecordTypes.Checkpoint">@RecordTypes.Checkpoint</option>
+        </select>
+        <label><input type="checkbox" @bind="_dedupe" /> Dedupe</label>
+        <button type="button" class="ib-btn ib-btn-primary" @onclick="LoadChartAsync">Refresh</button>
+    </div>
+    <div class="ib-kpi-group" style="margin:8px 0">
+        <span>Samples: <b>@_count</b></span><span>Avg BG: <b>@_avgBg.ToString("0.0")</b></span><span>TIR (4.0-10.0): <b>@_tir.ToString("0.0")%</b></span><span>Total Units: <b>@_totalUnits.ToString("0.0") U</b></span>
+    </div>
+    <div class="ib-chart-wrap"><canvas id="ib-report-canvas" width="960" height="320"></canvas></div>
+</div>
+
+@code {
+    private DateTime _fromLocal = DateTime.Now.AddDays(-1), _toLocal = DateTime.Now.AddHours(1);
+    private string _recordType = "all"; private bool _dedupe = true; private int _count; private double _avgBg, _tir, _totalUnits; private IDisposable? _sub;
+    protected override void OnInitialized() => _sub = Bus.Subscribe(e => { if (e.Type is "injection.created" or "injection.updated" or "injection.deleted" or "data.imported") _ = InvokeAsync(LoadChartAsync); });
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await LoadChartAsync(); }
+    private async Task LoadChartAsync()
+    {
+        var fromUtc = new DateTimeOffset(DateTime.SpecifyKind(_fromLocal, DateTimeKind.Local)).ToUniversalTime();
+        var toUtc = new DateTimeOffset(DateTime.SpecifyKind(_toLocal, DateTimeKind.Local)).ToUniversalTime();
+        var ordered = (await Store.QueryRangeAsync(UserCtx.Current.PatientId, fromUtc, toUtc, _recordType, _dedupe)).OrderBy(r => r.TimestampUtc).ToList();
+        var bgList = ordered.Where(r => r.GlucoseMmol > 0).ToList();
+        _count = ordered.Count; _avgBg = bgList.Count > 0 ? bgList.Average(r => r.GlucoseMmol) : 0;
+        _tir = bgList.Count > 0 ? 100.0 * bgList.Count(r => r.GlucoseMmol is >= 4.0 and <= 10.0) / bgList.Count : 0;
+        _totalUnits = ordered.Where(r => r.RecordType == RecordTypes.InsulinInject).Sum(r => r.Units);
+        var bgPts = bgList.Select(r => new { t = r.TimestampUtc.ToLocalTime().ToString("MM-dd HH:mm"), bg = r.GlucoseMmol, type = r.RecordType, purpose = r.Purpose });
+        var bars = ordered.Where(r => r.RecordType == RecordTypes.InsulinInject && r.Units > 0).Select(r => new { t = r.TimestampUtc.ToLocalTime().ToString("MM-dd HH:mm"), units = r.Units, carbs = r.CarbsGrams, purpose = r.Purpose });
+        await JS.InvokeVoidAsync("ibReportChart.render", "ib-report-canvas", new { glucosePoints = bgPts, doseBars = bars, targetLow = 4.0, targetHigh = 10.0 });
+        StateHasChanged();
+    }
+    public void Dispose() => _sub?.Dispose();
+    public async Task OnActivatedAsync()
+    {
+        await LoadChartAsync();
+    }
+}

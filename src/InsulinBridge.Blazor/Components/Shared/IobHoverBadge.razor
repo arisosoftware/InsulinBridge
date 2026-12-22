@@ -1,0 +1,15 @@
+@inject LocalizationService Lang
+<div class="ib-iob-wrap">
+    <span class="ib-kpi">IOB: <strong>@(IobResult?.TotalIob.ToString("0.00") ?? "0.00") U</strong></span>
+    @if (IobResult is not null && IobResult.Details.Count > 0)
+    {
+        <div class="ib-iob-tooltip">
+            <div class="ib-tip-title">@Lang.T("iob.details")</div>
+            @foreach (var d in IobResult.Details)
+            {
+                <div class="ib-tip-row"><span>#@d.Id @d.TimestampUtc.ToLocalTime().ToString("HH:mm")</span><span>@d.Units U x @d.RemainingRatio.ToString("0.00") = <b>@d.RemainingUnits U</b></span></div>
+            }
+        </div>
+    }
+</div>
+@code { [Parameter] public IobEstimateResult? IobResult { get; set; } }
