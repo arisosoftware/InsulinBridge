@@ -7,7 +7,5 @@
 
 ## 运行
 ```bash
-dotnet test || dotnet run --project src/InsulinBridge.TestConsole
-dotnet run --project src/InsulinBridge.Web
 dotnet run --project src/InsulinBridge.Blazor
 ```
