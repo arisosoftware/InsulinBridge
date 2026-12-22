@@ -93,4 +93,9 @@
     }
     private void OnLangChanged() => _ = InvokeAsync(ReloadGridAsync);
     public async ValueTask DisposeAsync() { Lang.OnLangChanged -= OnLangChanged; _sub?.Dispose(); try { await TabInterop.DestroyAsync("ib-tabulator-grid"); } catch { } _dotNetRef?.Dispose(); }
+
+    public async Task OnActivatedAsync()
+    {
+    await ReloadGridAsync();
+    }
 }

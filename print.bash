@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 
-BASE_DIR="work_ib"
+BASE_DIR="src"
 SEPARATOR=$(printf '=%.0s' {1..60})
 
-find "$BASE_DIR" -type f -name "*.cs" | sort | while IFS= read -r filepath; do
+find "$BASE_DIR" -type f -name "*.razor" | sort | while IFS= read -r filepath; do
     # Strip the base directory prefix to match your original relative path output
     rel_path="${filepath#$BASE_DIR/}"
     

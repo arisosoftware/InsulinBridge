@@ -2,11 +2,64 @@
 @inject LocalizationService Lang
 
 <DailySummaryBar />
-<div class="ib-tabs">
-    <button type="button" class="ib-tab @(_tab == "calc" ? "active" : "")" @onclick='() => _tab = "calc"'>@Lang.T("tab.calc")</button>
-    <button type="button" class="ib-tab @(_tab == "injections" ? "active" : "")" @onclick='() => _tab = "injections"'>@Lang.T("tab.injections")</button>
-    <button type="button" class="ib-tab @(_tab == "report" ? "active" : "")" @onclick='() => _tab = "report"'>@Lang.T("tab.report")</button>
-    <button type="button" class="ib-tab @(_tab == "settings" ? "active" : "")" @onclick='() => _tab = "settings"'>@Lang.T("tab.settings")</button>
+
+<div class="ib-workspace">
+    <div class="ib-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="@(_tab == "calc")"
+                class="ib-tab @(_tab == "calc" ? "active" : "")"
+                @onclick='() => SwitchTabAsync("calc")'>
+            🧮 @Lang.T("tab.calc")
+        </button>
+        <button type="button" role="tab" aria-selected="@(_tab == "injections")"
+                class="ib-tab @(_tab == "injections" ? "active" : "")"
+                @onclick='() => SwitchTabAsync("injections")'>
+            💉 @Lang.T("tab.injections")
+        </button>
+        <button type="button" role="tab" aria-selected="@(_tab == "report")"
+                class="ib-tab @(_tab == "report" ? "active" : "")"
+                @onclick='() => SwitchTabAsync("report")'>
+            📊 @Lang.T("tab.report")
+        </button>
+        <button type="button" role="tab" aria-selected="@(_tab == "settings")"
+                class="ib-tab @(_tab == "settings" ? "active" : "")"
+                @onclick='() => SwitchTabAsync("settings")'>
+            ⚙️ @Lang.T("tab.settings")
+        </button>
+    </div>
+
+    <div class="ib-panel @(_tab == "calc" ? "active" : "")" role="tabpanel">
+        <CalcPanel />
+    </div>
+    <div class="ib-panel @(_tab == "injections" ? "active" : "")" role="tabpanel">
+        <InjectionPanel @ref="_injectionPanel" />
+    </div>
+    <div class="ib-panel @(_tab == "report" ? "active" : "")" role="tabpanel">
+        <ReportPanel @ref="_reportPanel" />
+    </div>
+    <div class="ib-panel @(_tab == "settings" ? "active" : "")" role="tabpanel">
+        <SettingsPanel />
+    </div>
 </div>
-@if (_tab == "calc") { <CalcPanel /> } else if (_tab == "injections") { <InjectionPanel /> } else if (_tab == "report") { <ReportPanel /> } else { <SettingsPanel /> }
-@code { private string _tab = "injections"; }
+
+@code {
+    private string _tab = "injections";
+    private InjectionPanel? _injectionPanel;
+    private ReportPanel? _reportPanel;
+
+    private async Task SwitchTabAsync(string targetTab)
+    {
+        _tab = targetTab;
+        // 给浏览器一帧时间将 display:none 变为 block，再通知表格/图表重绘尺寸
+        await Task.Yield();
+        if (targetTab == "injections" && _injectionPanel is not null)
+        {
+            await _injectionPanel.OnActivatedAsync();
+        }
+        else if (targetTab == "report" && _reportPanel is not null)
+        {
+            await _reportPanel.OnActivatedAsync();
+        }
+    }
+ 
+}
+

@@ -14,8 +14,8 @@
         <div class="ib-kpi-group">
             <IobHoverBadge IobResult="_iob" />
             <span class="ib-role-badge">RBAC: @string.Join(",", UserCtx.Current.Roles)</span>
-            <button type="button" class="ib-btn" @onclick='() => Lang.SetLanguage("zh")'>中文</button>
-            <button type="button" class="ib-btn" @onclick='() => Lang.SetLanguage("en")'>EN</button>
+            <button type="button" class="ib-btn @(Lang.CurrentLang == "zh" ? "ib-btn-primary" : "")" @onclick='() => Lang.SetLanguage("zh")'>中文</button>
+            <button type="button" class="ib-btn @(Lang.CurrentLang == "en" ? "ib-btn-primary" : "")" @onclick='() => Lang.SetLanguage("en")'>EN</button>
         </div>
     </header>
     <main class="ib-main">@Body</main>

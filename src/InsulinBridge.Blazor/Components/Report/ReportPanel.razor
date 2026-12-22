@@ -44,4 +44,8 @@
         StateHasChanged();
     }
     public void Dispose() => _sub?.Dispose();
+    public async Task OnActivatedAsync()
+    {
+        await LoadChartAsync();
+    }
 }
