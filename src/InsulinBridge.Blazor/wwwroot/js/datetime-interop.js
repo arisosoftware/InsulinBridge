@@ -8,11 +8,15 @@ window.ibDatetime = {
     },
     openPicker: function (input) {
         if (!input) return;
-        if (typeof input.showPicker === "function") {
-            input.showPicker();
-        } else {
-            input.focus();
-            input.click();
+        try {
+            if (typeof input.showPicker === "function") {
+                input.showPicker();
+                return;
+            }
+        } catch (err) {
+            console.warn("showPicker failed, fallback to focus/click:", err);
         }
+        try { input.focus({ preventScroll: true }); } catch (_) {}
+        try { input.click(); } catch (_) {}
     }
 };
