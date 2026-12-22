@@ -10,8 +10,10 @@ window.ibTabulator = (function () {
             { title: isEn ? "Units" : "剂量", field: "units", width: 85 },
             { title: isEn ? "Carbs" : "碳水", field: "carbsGrams", width: 85 },
             { title: isEn ? "Purpose" : "备注", field: "purpose", minWidth: 160 },
-            { title: isEn ? "Action" : "操作", width: 90, formatter: () => "<button class='ib-del-btn'>Del</button>",
-              cellClick: (e, cell) => { const row = cell.getRow().getData(); if (dotNetRef && row && row.id != null) dotNetRef.invokeMethodAsync("OnRowDelete", row.id); } }
+            {
+                title: isEn ? "Action" : "操作", width: 90, formatter: () => "<button class='ib-del-btn'>Del</button>",
+                cellClick: (e, cell) => { const row = cell.getRow().getData(); if (dotNetRef && row && row.id != null) dotNetRef.invokeMethodAsync("OnRowDelete", row.id); }
+            }
         ];
     }
     return {

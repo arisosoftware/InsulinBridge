@@ -3,7 +3,7 @@ window.ibDatetime = {
         if (!el) return "";
         const val = el.value || "";
         el.dispatchEvent(new Event("change", { bubbles: true }));
-        try { el.blur(); } catch (_) {}
+        try { el.blur(); } catch (_) { }
         return val;
     },
     openPicker: function (input) {
@@ -16,7 +16,7 @@ window.ibDatetime = {
         } catch (err) {
             console.warn("showPicker failed, fallback to focus/click:", err);
         }
-        try { input.focus({ preventScroll: true }); } catch (_) {}
-        try { input.click(); } catch (_) {}
+        try { input.focus({ preventScroll: true }); } catch (_) { }
+        try { input.click(); } catch (_) { }
     }
 };

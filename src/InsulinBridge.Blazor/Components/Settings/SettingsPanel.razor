@@ -19,7 +19,10 @@
             <label><span>Role (RBAC Stub)</span><select @bind="_selectedRole"><option value="Viewer">Viewer</option><option value="Caregiver">Caregiver</option><option value="Clinician">Clinician</option><option value="Admin">Admin</option></select></label>
         </div>
         <button type="button" class="ib-btn ib-btn-primary" @onclick="SaveAsync">@Lang.T("btn.save")</button>
-        @if (!string.IsNullOrEmpty(_msg)) { <span style="margin-left:8px">@_msg</span> }
+        @if (!string.IsNullOrEmpty(_msg))
+        {
+            <span style="margin-left:8px">@_msg</span>
+        }
     }
 </div>
 
@@ -35,9 +38,15 @@
     }
     private sealed class MutableConfig
     {
-        public string PatientId { get; set; } = "patient-default"; public double BasalRatePerHour { get; set; } public double IcrGramsPerUnit { get; set; }
-        public double CorrectionFactorMmolPerUnit { get; set; } public double TargetGlucoseMmol { get; set; } public double MaxSingleDoseUnits { get; set; }
-        public double ActionDurationHours { get; set; } public double PeakHours { get; set; } public double MinIntervalHours { get; set; } public string TimeZoneId { get; set; } = "America/Toronto";
+        public string PatientId { get; set; } = "patient-default"; public double BasalRatePerHour { get; set; }
+        public double IcrGramsPerUnit { get; set; }
+        public double CorrectionFactorMmolPerUnit { get; set; }
+        public double TargetGlucoseMmol { get; set; }
+        public double MaxSingleDoseUnits { get; set; }
+        public double ActionDurationHours { get; set; }
+        public double PeakHours { get; set; }
+        public double MinIntervalHours { get; set; }
+        public string TimeZoneId { get; set; } = "America/Toronto";
         public static MutableConfig From(CalculationConfig c) => new() { PatientId = c.PatientId, BasalRatePerHour = c.BasalRatePerHour, IcrGramsPerUnit = c.IcrGramsPerUnit, CorrectionFactorMmolPerUnit = c.CorrectionFactorMmolPerUnit, TargetGlucoseMmol = c.TargetGlucoseMmol, MaxSingleDoseUnits = c.MaxSingleDoseUnits, ActionDurationHours = c.ActionDurationHours, PeakHours = c.PeakHours, MinIntervalHours = c.MinIntervalHours, TimeZoneId = c.TimeZoneId };
         public CalculationConfig ToRecord() => new(PatientId, BasalRatePerHour, IcrGramsPerUnit, CorrectionFactorMmolPerUnit, TargetGlucoseMmol, MaxSingleDoseUnits, ActionDurationHours, PeakHours, MinIntervalHours, TimeZoneId);
     }

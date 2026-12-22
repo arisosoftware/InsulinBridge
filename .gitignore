@@ -76,3 +76,4 @@ src/InsulinBridge.Web/App_Data/insulin_bridge.db
 src/InsulinBridge.Blazor/App_Data/insulin_bridge.db
 src/InsulinBridge.Blazor/App_Data/insulin_bridge.db
 src/InsulinBridge.Blazor/App_Data/insulin_bridge.db-wal
+/.vs/InsulinBridge

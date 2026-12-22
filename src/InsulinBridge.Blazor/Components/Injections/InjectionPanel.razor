@@ -17,12 +17,12 @@
             <span>@Lang.T("field.time")</span>
             <div class="ib-time-group">
                 <input @ref="_pickerRef"
-                    type="datetime-local"
-                    value="@_pickerValue"
-                    @onchange="OnPickerChange"
-                    class="ib-picker-hidden"
-                    tabindex="-1"
-                    aria-hidden="true" />
+                       type="datetime-local"
+                       value="@_pickerValue"
+                       @onchange="OnPickerChange"
+                       class="ib-picker-hidden"
+                       tabindex="-1"
+                       aria-hidden="true" />
                 <button type="button" class="ib-btn ib-picker-btn" @onclick="OpenPickerAsync">📅</button>
                 <input type="text" value="@_timeText" @oninput="OnTimeTextInput" placeholder="yyyy-MM-dd HH:mm" />
                 <button type="button" class="ib-btn" @onclick="ConfirmTimeAsync">Confirm</button>
@@ -38,7 +38,10 @@
         }
     </div>
     <div class="ib-notes-row"><label>@Lang.T("field.purpose")</label><textarea rows="3" @bind="_purpose"></textarea></div>
-    @if (!string.IsNullOrEmpty(_error)) { <div class="ib-alert ib-alert-danger">@_error</div> }
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="ib-alert ib-alert-danger">@_error</div>
+    }
     <div class="ib-actions">
         <button type="button" class="ib-btn ib-btn-primary" @onclick="SubmitAsync">@Lang.T("btn.submit")</button>
         <label><input type="radio" name="ib-lim" checked="@(!_limitEnabled)" @onchange="() => _limitEnabled = false" /> Unlimited</label>
@@ -48,7 +51,10 @@
         <a class="ib-btn" href="@ExportUrl("json")">Export JSON</a>
         <InputFile OnChange="HandleCsvImport" accept=".csv" />
     </div>
-    @if (!string.IsNullOrEmpty(_importStatus)) { <div class="ib-alert">@_importStatus</div> }
+    @if (!string.IsNullOrEmpty(_importStatus))
+    {
+        <div class="ib-alert">@_importStatus</div>
+    }
     <div class="ib-filter-bar">
         <button type="button" class="ib-btn" @onclick='() => ApplyFilter("all", _search)'>All</button>
         <button type="button" class="ib-btn" @onclick='() => ApplyFilter(RecordTypes.Checkpoint, _search)'>Checkpoints Only</button>
@@ -114,7 +120,7 @@
         }
         catch (JSException ex)
         {
-           Console.WriteLine($"[OpenPickerAsync] {ex.GetType().Name}: {ex.Message}");
+            Console.WriteLine($"[OpenPickerAsync] {ex.GetType().Name}: {ex.Message}");
         }
     }
 }

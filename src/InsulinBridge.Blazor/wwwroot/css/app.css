@@ -51,11 +51,11 @@ body {
     gap: 0.75rem;
 }
 
-.ib-brand strong {
-    font-size: 1.15rem;
-    color: var(--ib-primary);
-    letter-spacing: -0.02em;
-}
+    .ib-brand strong {
+        font-size: 1.15rem;
+        color: var(--ib-primary);
+        letter-spacing: -0.02em;
+    }
 
 .ib-disclaimer {
     font-size: 0.78rem;
@@ -154,23 +154,23 @@ body {
     box-shadow: var(--ib-shadow);
 }
 
-.ib-summary-bar strong {
-    font-size: 1rem;
-    min-width: 100px;
-    text-align: center;
-}
+    .ib-summary-bar strong {
+        font-size: 1rem;
+        min-width: 100px;
+        text-align: center;
+    }
 
-.ib-summary-bar span {
-    font-size: 0.9rem;
-    color: var(--ib-text-muted);
-    background: #f8fafc;
-    padding: 0.25rem 0.65rem;
-    border-radius: 6px;
-}
+    .ib-summary-bar span {
+        font-size: 0.9rem;
+        color: var(--ib-text-muted);
+        background: #f8fafc;
+        padding: 0.25rem 0.65rem;
+        border-radius: 6px;
+    }
 
-.ib-summary-bar span b {
-    color: var(--ib-text);
-}
+        .ib-summary-bar span b {
+            color: var(--ib-text);
+        }
 
 /* 分段式 Tab 导航 */
 .ib-tabs {
@@ -197,30 +197,37 @@ body {
     white-space: nowrap;
 }
 
-.ib-tab:hover:not(.active) {
-    color: var(--ib-text);
-    background: rgba(255, 255, 255, 0.55);
-}
+    .ib-tab:hover:not(.active) {
+        color: var(--ib-text);
+        background: rgba(255, 255, 255, 0.55);
+    }
 
-.ib-tab.active {
-    background: var(--ib-surface);
-    color: var(--ib-primary);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
+    .ib-tab.active {
+        background: var(--ib-surface);
+        color: var(--ib-primary);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    }
 
 /* 面板显隐（保留输入状态） */
 .ib-panel {
     display: none;
 }
 
-.ib-panel.active {
-    display: block;
-    animation: panelFade 0.18s ease-out;
-}
+    .ib-panel.active {
+        display: block;
+        animation: panelFade 0.18s ease-out;
+    }
 
 @keyframes panelFade {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: translateY(0); }
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 /* 卡片容器 */
@@ -232,14 +239,14 @@ body {
     box-shadow: var(--ib-shadow);
 }
 
-.ib-card h3 {
-    margin: 0 0 1.25rem 0;
-    font-size: 1.15rem;
-    font-weight: 700;
-    color: var(--ib-text);
-    border-bottom: 1px solid var(--ib-border);
-    padding-bottom: 0.75rem;
-}
+    .ib-card h3 {
+        margin: 0 0 1.25rem 0;
+        font-size: 1.15rem;
+        font-weight: 700;
+        color: var(--ib-text);
+        border-bottom: 1px solid var(--ib-border);
+        padding-bottom: 0.75rem;
+    }
 
 /* 表单网格与控件 */
 .ib-grid-2 {
@@ -249,15 +256,15 @@ body {
     margin-bottom: 1.25rem;
 }
 
-.ib-grid-2 label,
-.ib-cell {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    font-size: 0.88rem;
-    font-weight: 600;
-    color: #334155;
-}
+    .ib-grid-2 label,
+    .ib-cell {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        font-size: 0.88rem;
+        font-weight: 600;
+        color: #334155;
+    }
 
 input[type="text"],
 input[type="number"],
@@ -274,13 +281,13 @@ textarea {
     transition: border-color 0.15s, box-shadow 0.15s;
 }
 
-input:focus,
-select:focus,
-textarea:focus {
-    outline: none;
-    border-color: var(--ib-primary);
-    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
-}
+    input:focus,
+    select:focus,
+    textarea:focus {
+        outline: none;
+        border-color: var(--ib-primary);
+        box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+    }
 
 input[type="checkbox"],
 input[type="radio"] {
@@ -300,14 +307,14 @@ input[type="radio"] {
     border: 1px solid var(--ib-border);
 }
 
-.ib-radio-row label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    font-weight: 600;
-    font-size: 0.9rem;
-    cursor: pointer;
-}
+    .ib-radio-row label {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        font-weight: 600;
+        font-size: 0.9rem;
+        cursor: pointer;
+    }
 
 .ib-time-group {
     display: flex;
@@ -315,10 +322,10 @@ input[type="radio"] {
     gap: 0.4rem;
 }
 
-.ib-time-group input {
-    flex: 1;
-    min-width: 150px;
-}
+    .ib-time-group input {
+        flex: 1;
+        min-width: 150px;
+    }
 
 .ib-notes-row {
     display: flex;
@@ -348,11 +355,11 @@ input[type="radio"] {
     transition: all 0.15s ease;
 }
 
-.ib-btn:hover {
-    background: #f8fafc;
-    border-color: #94a3b8;
-    color: var(--ib-text);
-}
+    .ib-btn:hover {
+        background: #f8fafc;
+        border-color: #94a3b8;
+        color: var(--ib-text);
+    }
 
 .ib-btn-primary {
     background: var(--ib-primary);
@@ -360,11 +367,11 @@ input[type="radio"] {
     color: #ffffff;
 }
 
-.ib-btn-primary:hover {
-    background: var(--ib-primary-hover);
-    border-color: var(--ib-primary-hover);
-    color: #ffffff;
-}
+    .ib-btn-primary:hover {
+        background: var(--ib-primary-hover);
+        border-color: var(--ib-primary-hover);
+        color: #ffffff;
+    }
 
 .ib-actions,
 .ib-filter-bar {
@@ -375,13 +382,13 @@ input[type="radio"] {
     margin-bottom: 1.25rem;
 }
 
-.ib-filter-bar input[type="text"] {
-    max-width: 240px;
-}
+    .ib-filter-bar input[type="text"] {
+        max-width: 240px;
+    }
 
-.ib-filter-bar select {
-    width: auto;
-}
+    .ib-filter-bar select {
+        width: auto;
+    }
 
 /* 提示框与计算结果面板 */
 .ib-alert {
@@ -417,17 +424,17 @@ input[type="radio"] {
     gap: 0.75rem;
 }
 
-.ib-calc-result div {
-    font-size: 0.92rem;
-    color: #0369a1;
-}
+    .ib-calc-result div {
+        font-size: 0.92rem;
+        color: #0369a1;
+    }
 
-.ib-calc-result b {
-    display: block;
-    font-size: 1.25rem;
-    color: #0c4a6e;
-    margin-top: 0.15rem;
-}
+    .ib-calc-result b {
+        display: block;
+        font-size: 1.25rem;
+        color: #0c4a6e;
+        margin-top: 0.15rem;
+    }
 
 /* 图表容器 */
 .ib-chart-wrap {
@@ -453,24 +460,24 @@ input[type="radio"] {
     color: #475569;
 }
 
-#ib-tabulator-grid .tabulator-header .tabulator-col {
-    background-color: #f8fafc;
-    border-right: 1px solid var(--ib-border);
-    padding: 4px 0;
-}
+    #ib-tabulator-grid .tabulator-header .tabulator-col {
+        background-color: #f8fafc;
+        border-right: 1px solid var(--ib-border);
+        padding: 4px 0;
+    }
 
 #ib-tabulator-grid .tabulator-row {
     border-bottom: 1px solid #f1f5f9;
     min-height: 36px;
 }
 
-#ib-tabulator-grid .tabulator-row.tabulator-row-even {
-    background-color: #fafaf9;
-}
+    #ib-tabulator-grid .tabulator-row.tabulator-row-even {
+        background-color: #fafaf9;
+    }
 
-#ib-tabulator-grid .tabulator-row.tabulator-selectable:hover {
-    background-color: #f0f9ff;
-}
+    #ib-tabulator-grid .tabulator-row.tabulator-selectable:hover {
+        background-color: #f0f9ff;
+    }
 
 #ib-tabulator-grid .tabulator-cell {
     border-right: 1px solid #f1f5f9;

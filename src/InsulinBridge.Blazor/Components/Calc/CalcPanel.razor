@@ -13,8 +13,15 @@
     <button type="button" class="ib-btn ib-btn-primary" @onclick="ComputeAsync">@Lang.T("calc.compute")</button>
     @if (_result is not null)
     {
-        if (_result.IsHypoRisk) { <div class="ib-alert ib-alert-danger">@Lang.T("hypo.rule1515")</div> }
-        if (_result.StackingWarning) { <div class="ib-alert ib-alert-warn">@Lang.T("calc.stackingWarn")</div> }
+        if (_result.IsHypoRisk)
+        {
+            <div class="ib-alert ib-alert-danger">@Lang.T("hypo.rule1515")</div>
+        }
+        if (_result.StackingWarning)
+        {
+
+            <div class="ib-alert ib-alert-warn">@Lang.T("calc.stackingWarn")</div>
+        }
         <div class="ib-calc-result">
             <div>@Lang.T("calc.basalGap"): <b>@_result.BasalGapUnits U</b></div>
             <div>@Lang.T("calc.mealUnits"): <b>@_result.MealUnits U</b></div>
