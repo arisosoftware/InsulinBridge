@@ -49,7 +49,7 @@
             </label>
         </div>
 
-        @* 1. IOB 钟型消耗曲线 Equalizer (末端强制归 0) *@
+        @* 1. IOB 钟型消耗曲线 (竖立式 Equalizer: Value 上 / Slider 中 / Label 下) *@
         <div class="ib-eq-card">
             <div class="ib-eq-header">
                 <div>
@@ -80,7 +80,7 @@
                         <span class="ib-eq-val">@slot.Weight.ToString("0.00")</span>
                         <div class="ib-eq-slider-wrap">
                             <input type="range"
-                                   class="ib-eq-slider"
+                                   class="ib-eq-slider-v"
                                    min="0"
                                    max="@GetIobMax().ToString("0.000", CultureInfo.InvariantCulture)"
                                    step="0.005"
@@ -95,13 +95,13 @@
             </div>
         </div>
 
-        @* 2. 剂量 vs 有效时长 (IOB Duration) Equalizer *@
+        @* 2. 剂量 -> 有效时长曲线 (竖立式 Equalizer: Value 上 / Slider 中 / Label 下) *@
         <div class="ib-eq-card">
             <div class="ib-eq-header">
                 <div>
                     <strong>剂量 → 有效时长曲线 (Dose Duration Equalizer)</strong>
                     <div style="font-size:0.78rem; color:#64748b;">
-                        剂量越大有效期越长、剂量越小有效期越短（右侧显示从满额单调衰减至 0 的相对剩余示意）
+                        剂量越大有效期越长，剂量越小有效期越短（右侧单调上升示意，最长 8.0h）
                     </div>
                 </div>
                 <div style="display:flex; gap:6px;">
@@ -124,7 +124,7 @@
                         <span class="ib-eq-val" style="color:#047857;">@slot.DurationHours.ToString("0.0")h</span>
                         <div class="ib-eq-slider-wrap">
                             <input type="range"
-                                   class="ib-eq-slider"
+                                   class="ib-eq-slider-v"
                                    style="accent-color:#10b981;"
                                    min="1.0"
                                    max="8.0"
@@ -139,7 +139,7 @@
             </div>
         </div>
 
-        @* 3. ISF 血糖敏感度曲线 (单调向下 Equalizer) *@
+        @* 3. ISF 血糖敏感度曲线 (竖立式 Equalizer: 单调向下，Value 上 / Slider 中 / Label 下) *@
         <div class="ib-eq-card">
             <div class="ib-eq-header">
                 <div>
@@ -165,7 +165,7 @@
                         <span class="ib-eq-val" style="color:#b45309;">@pt.IsfMmolPerUnit.ToString("0.0")</span>
                         <div class="ib-eq-slider-wrap">
                             <input type="range"
-                                   class="ib-eq-slider"
+                                   class="ib-eq-slider-v"
                                    style="accent-color:#d97706;"
                                    min="0.2"
                                    max="10.0"
@@ -230,7 +230,6 @@
             .Select(p => new IobSlot { OffsetHours = p.Hours, Weight = p.Value })
             .ToList();
 
-        // 强制末端 IOB Time End 归 0
         if (_iobCurveSlots.Count > 0)
             _iobCurveSlots[^1].Weight = 0.0;
     }
@@ -248,12 +247,9 @@
     private void ResetDoseDurationCurve()
     {
         double baseDur = _cfg?.ActionDurationHours > 0 ? _cfg.ActionDurationHours : 4.0;
-        double[] doses = [1.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 15.0];
-        _doseDurationSlots = doses.Select(u => new DoseDurationSlot
-        {
-            DoseUnits = u,
-            DurationHours = Math.Round(Math.Clamp(baseDur * Math.Pow(u / 5.0, 0.25), 1.5, MaxWindowHours), 2)
-        }).ToList();
+        _doseDurationSlots = InsulinCalculator.BuildDefaultDoseDurationCurve(baseDur)
+            .Select(p => new DoseDurationSlot { DoseUnits = p.Hours, DurationHours = p.Value })
+            .ToList();
     }
 
     private void EnforceMonotonicDoseDuration()
@@ -338,6 +334,7 @@
         _cfg.TimeZoneId = Tz.CurrentTimeZoneId;
         _cfg.IobCurveJson = JsonSerializer.Serialize(_iobCurveSlots.Select(s => new CurvePoint(s.OffsetHours, s.Weight)));
         _cfg.IsfCurveJson = JsonSerializer.Serialize(_isfCurveSlots.Select(s => new CurvePoint(s.BgMmol, s.IsfMmolPerUnit)));
+        _cfg.DoseDurationCurveJson = JsonSerializer.Serialize(_doseDurationSlots.Select(s => new CurvePoint(s.DoseUnits, s.DurationHours)));
 
         var u = UserCtx.Current;
         if (Enum.TryParse<UserRole>(_selectedRole, out var role))
@@ -351,11 +348,7 @@
 
         var record = _cfg.ToRecord();
         await Store.SaveConfigAsync(record);
-        Bus.Publish("settings.updated", u.PatientId, new
-        {
-            Config = record,
-            DoseDurationCurve = _doseDurationSlots
-        });
+        Bus.Publish("settings.updated", u.PatientId, record);
         _msg = "Saved.";
     }
 
@@ -377,6 +370,7 @@
         public string TimeZoneId { get; set; } = "America/Toronto";
         public string IobCurveJson { get; set; } = "";
         public string IsfCurveJson { get; set; } = "";
+        public string DoseDurationCurveJson { get; set; } = "";
 
         public static MutableConfig From(CalculationConfig c) => new()
         {
@@ -384,11 +378,12 @@
             CorrectionFactorMmolPerUnit = c.CorrectionFactorMmolPerUnit, TargetGlucoseMmol = c.TargetGlucoseMmol,
             MaxSingleDoseUnits = c.MaxSingleDoseUnits, ActionDurationHours = c.ActionDurationHours,
             PeakHours = c.PeakHours, MinIntervalHours = c.MinIntervalHours, TimeZoneId = c.TimeZoneId,
-            IobCurveJson = c.IobCurveJson, IsfCurveJson = c.IsfCurveJson
+            IobCurveJson = c.IobCurveJson, IsfCurveJson = c.IsfCurveJson, DoseDurationCurveJson = c.DoseDurationCurveJson
         };
 
         public CalculationConfig ToRecord() => new(
             PatientId, BasalRatePerHour, IcrGramsPerUnit, CorrectionFactorMmolPerUnit, TargetGlucoseMmol,
-            MaxSingleDoseUnits, ActionDurationHours, PeakHours, MinIntervalHours, TimeZoneId, IobCurveJson, IsfCurveJson);
+            MaxSingleDoseUnits, ActionDurationHours, PeakHours, MinIntervalHours, TimeZoneId,
+            IobCurveJson, IsfCurveJson, DoseDurationCurveJson);
     }
 }

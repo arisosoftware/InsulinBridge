@@ -81,7 +81,8 @@ public sealed record CalculationConfig(
     double MinIntervalHours = 3.5,
     string TimeZoneId = "America/Toronto",
     string IobCurveJson = "",
-    string IsfCurveJson = "");
+    string IsfCurveJson = "",
+    string DoseDurationCurveJson = "");
 
 public sealed record IobDetailItem(
     long Id,

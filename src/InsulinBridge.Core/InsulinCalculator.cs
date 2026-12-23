@@ -76,6 +76,8 @@ public static class InsulinCalculator
         double sum = pts.Sum(p => p.Value);
         if (sum > 0)
             pts = pts.Select(p => p with { Value = Math.Round(p.Value / sum, 4) }).ToList();
+        if (pts.Count > 0)
+            pts[^1] = pts[^1] with { Value = 0.0 };
         return pts;
     }
 
@@ -85,7 +87,14 @@ public static class InsulinCalculator
         double scale = safeBase / 4.0;
         double[] bgs = [4.0, 5.0, 7.0, 9.0, 12.0, 15.0, 18.0];
         double[] factors = [5.5, 5.0, 4.0, 3.0, 1.8, 1.0, 0.8];
-        return bgs.Zip(factors, (bg, f) => new CurvePoint(bg, Math.Round(Math.Clamp(f * scale, 0.2, 15.0), 2))).ToList();
+        return bgs.Zip(factors, (bg, f) => new CurvePoint(bg, Math.Round(Math.Clamp(f * scale, 0.2, 10.0), 2))).ToList();
+    }
+
+    public static List<CurvePoint> BuildDefaultDoseDurationCurve(double baseDurationHours)
+    {
+        double baseDur = baseDurationHours > 0 ? baseDurationHours : 4.0;
+        double[] doses = [1.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 15.0];
+        return doses.Select(u => new CurvePoint(u, Math.Round(Math.Clamp(baseDur * Math.Pow(u / 5.0, 0.25), 1.5, 8.0), 2))).ToList();
     }
 
     private static List<CurvePoint> ParseCurveOrDefault(string? json, Func<List<CurvePoint>> fallback)
@@ -105,6 +114,7 @@ public static class InsulinCalculator
     public static IobEstimateResult EstimateIobDetailed(IEnumerable<InjectionRecord> history, DateTimeOffset nowUtc, CalculationConfig cfg)
     {
         var baseCurve = ParseCurveOrDefault(cfg.IobCurveJson, () => BuildBellIobCurve(cfg.ActionDurationHours, cfg.PeakHours));
+        var durCurve = ParseCurveOrDefault(cfg.DoseDurationCurveJson, () => BuildDefaultDoseDurationCurve(cfg.ActionDurationHours));
         var details = new List<IobDetailItem>();
         var recent3h = new List<IobDetailItem>();
         double total = 0, minElapsed = double.PositiveInfinity;
@@ -120,8 +130,8 @@ public static class InsulinCalculator
             if (elapsed < minElapsed)
                 minElapsed = elapsed;
 
-            // 剂量缩放有效时长：大剂量长、小剂量短，上限 8 小时
-            double effectiveDuration = Math.Clamp(cfg.ActionDurationHours * Math.Pow(rec.Units / 5.0, 0.25), Math.Max(0.5, cfg.MinIntervalHours * 0.8), 8.0);
+            // 使用剂量->有效时长曲线插值（上限 8 小时）
+            double effectiveDuration = Math.Clamp(InterpolatePolyline(durCurve, rec.Units), 0.5, 8.0);
 
             double ratio = 0.0;
             double decayRate = 0.0;
