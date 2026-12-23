@@ -15,6 +15,8 @@ builder.Services.AddSingleton<IRbacPolicy , DefaultRbacPolicy>();
 builder.Services.AddSingleton<ServerEventBus>();
 builder.Services.AddSingleton<LocalizationService>();
 builder.Services.AddScoped<TabulatorInterop>();
+builder.Services.AddSingleton<TimeZoneService>();
+
 
 builder.Services.AddRateLimiter(options =>
 {

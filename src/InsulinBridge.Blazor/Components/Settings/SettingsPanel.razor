@@ -1,4 +1,5 @@
 @inject LocalizationService Lang
+@inject TimeZoneService Tz
 @inject ICurrentUserContext UserCtx
 @inject IRbacPolicy Rbac
 @inject IInjectionStore Store
@@ -6,39 +7,177 @@
 
 <div class="ib-card">
     <h3>@Lang.T("tab.settings")</h3>
+
     @if (_cfg is not null)
     {
         <div class="ib-grid-2">
             <label><span>Basal U/h</span><input type="number" step="0.1" @bind="_cfg.BasalRatePerHour" /></label>
             <label><span>ICR (g/U)</span><input type="number" step="0.5" @bind="_cfg.IcrGramsPerUnit" /></label>
-            <label><span>ISF (mmol/U)</span><input type="number" step="0.5" @bind="_cfg.CorrectionFactorMmolPerUnit" /></label>
+            <label>
+                <span>ISF Base (mmol/U)</span>
+                <input type="number" step="0.5" @bind="_cfg.CorrectionFactorMmolPerUnit" @bind:after="SyncIsfCurveFromBase" />
+            </label>
             <label><span>Target BG</span><input type="number" step="0.5" @bind="_cfg.TargetGlucoseMmol" /></label>
             <label><span>Max Single Dose</span><input type="number" step="0.5" @bind="_cfg.MaxSingleDoseUnits" /></label>
-            <label><span>IOB Duration (h)</span><input type="number" step="0.5" @bind="_cfg.ActionDurationHours" /></label>
+            <label>
+                <span>IOB Duration (h, max 8)</span>
+                <input type="number" min="0.5" max="8.0" step="0.25" @bind="_cfg.ActionDurationHours" @bind:after="RebuildIobCurve" />
+            </label>
+            <label>
+                <span>Peak Hours (h)</span>
+                <input type="number" min="0.25" max="6.0" step="0.25" @bind="_cfg.PeakHours" @bind:after="RebuildIobCurve" />
+            </label>
             <label><span>Min Interval (h)</span><input type="number" step="0.5" @bind="_cfg.MinIntervalHours" /></label>
-            <label><span>Role (RBAC Stub)</span><select @bind="_selectedRole"><option value="Viewer">Viewer</option><option value="Caregiver">Caregiver</option><option value="Clinician">Clinician</option><option value="Admin">Admin</option></select></label>
+            <label>
+                <span>IOB Curve Preset</span>
+                <select @bind="_iobPreset" @bind:after="RebuildIobCurve">
+                    <option value="bell-standard">Bell Curve (Standard 1.5h Peak)</option>
+                    <option value="bell-early">Bell Curve (Early 1.0h Peak)</option>
+                    <option value="bell-tail">Bell Curve (Long Tail 2.0h Peak)</option>
+                </select>
+            </label>
+            <label>
+                <span>Role (RBAC Stub)</span>
+                <select @bind="_selectedRole">
+                    <option value="Viewer">Viewer</option>
+                    <option value="Caregiver">Caregiver</option>
+                    <option value="Clinician">Clinician</option>
+                    <option value="Admin">Admin</option>
+                </select>
+            </label>
         </div>
-        <button type="button" class="ib-btn ib-btn-primary" @onclick="SaveAsync">@Lang.T("btn.save")</button>
-        @if (!string.IsNullOrEmpty(_msg))
-        {
-            <span style="margin-left:8px">@_msg</span>
-        }
+
+        <div class="ib-card" style="margin-top:12px; padding:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <strong>IOB Decay Curve Window (15-min step, max 8h)</strong>
+                <button type="button" class="ib-btn" @onclick="RebuildIobCurve">Reset Preset</button>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(125px, 1fr)); gap:8px; margin-top:10px; max-height:240px; overflow-y:auto;">
+                @foreach (var slot in _iobCurveSlots)
+                {
+                    <label style="font-size:0.8rem;">
+                        <span>@slot.OffsetHours.ToString("0.00")h</span>
+                        <input type="number" step="0.001" min="0" max="1" value="@slot.Weight"
+                               @onchange="e => OnIobSlotChanged(slot, e.Value?.ToString())" />
+                    </label>
+                }
+            </div>
+        </div>
+
+        <div class="ib-card" style="margin-top:12px; padding:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <strong>ISF Sensitivity Curve (BG 5 -> high effect, BG 15 -> low effect)</strong>
+                <button type="button" class="ib-btn" @onclick="SyncIsfCurveFromBase">Apply BG Slope Preset</button>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:8px; margin-top:10px;">
+                @foreach (var pt in _isfCurveSlots)
+                {
+                    <label style="font-size:0.8rem;">
+                        <span>BG @pt.BgMmol.ToString("0.0")</span>
+                        <input type="number" step="0.1" min="0.2" max="15.0" value="@pt.IsfMmolPerUnit"
+                               @onchange="e => OnIsfSlotChanged(pt, e.Value?.ToString())" />
+                    </label>
+                }
+            </div>
+        </div>
+
+        <div style="margin-top:14px; display:flex; align-items:center; gap:10px;">
+            <button type="button" class="ib-btn ib-btn-primary" @onclick="SaveAsync">@Lang.T("btn.save")</button>
+            @if (!string.IsNullOrEmpty(_msg))
+            {
+                <span>@_msg</span>
+            }
+        </div>
     }
 </div>
 
 @code {
-    private MutableConfig? _cfg; private string _selectedRole = "Caregiver"; private string? _msg;
-    protected override async Task OnInitializedAsync() { var c = await Store.GetConfigAsync(UserCtx.Current.PatientId); _cfg = MutableConfig.From(c); _selectedRole = UserCtx.Current.Roles.FirstOrDefault().ToString(); }
+    private const double StepHours = 0.25;
+    private const double MaxWindowHours = 8.0;
+
+    private MutableConfig? _cfg;
+    private string _selectedRole = "Caregiver";
+    private string _iobPreset = "bell-standard";
+    private string? _msg;
+
+    private List<IobSlot> _iobCurveSlots = [];
+    private List<IsfSlot> _isfCurveSlots = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var patientId = UserCtx.Current.PatientId;
+        var c = await Store.GetConfigAsync(patientId);
+        _cfg = MutableConfig.From(c);
+        _selectedRole = UserCtx.Current.Roles.FirstOrDefault().ToString();
+
+        RebuildIobCurve();
+        InitDefaultIsfCurve();
+    }
+
+    private void RebuildIobCurve()
+    {
+        if (_cfg is null) return;
+        _cfg.ActionDurationHours = Math.Clamp(_cfg.ActionDurationHours, 0.5, MaxWindowHours);
+        double peak = _iobPreset switch { "bell-early" => 1.0, "bell-tail" => 2.0, _ => 1.5 };
+        if (Math.Abs(_cfg.PeakHours - 1.5) < 0.001 && _iobPreset != "bell-standard")
+            _cfg.PeakHours = peak;
+
+        int slotCount = Math.Clamp((int)Math.Floor(Math.Min(_cfg.ActionDurationHours, MaxWindowHours) / StepHours), 1, 32);
+        var raw = InsulinCalculator.BuildBellIobCurve(_cfg.ActionDurationHours, _cfg.PeakHours > 0 ? _cfg.PeakHours : peak, StepHours);
+        _iobCurveSlots = raw.Take(slotCount).Select(p => new IobSlot { OffsetHours = p.Hours, Weight = p.Value }).ToList();
+    }
+
+    private void InitDefaultIsfCurve()
+    {
+        double baseIsf = _cfg?.CorrectionFactorMmolPerUnit > 0 ? _cfg.CorrectionFactorMmolPerUnit : 4.0;
+        _isfCurveSlots = InsulinCalculator.BuildDefaultIsfCurve(baseIsf)
+            .Select(p => new IsfSlot { BgMmol = p.Hours, IsfMmolPerUnit = p.Value }).ToList();
+    }
+
+    private void SyncIsfCurveFromBase()
+    {
+        if (_cfg is null || _isfCurveSlots.Count == 0) return;
+        double targetMid = _cfg.CorrectionFactorMmolPerUnit > 0 ? _cfg.CorrectionFactorMmolPerUnit : 4.0;
+        var midSlot = _isfCurveSlots.FirstOrDefault(s => Math.Abs(s.BgMmol - 7.0) < 0.01) ?? _isfCurveSlots[_isfCurveSlots.Count / 2];
+        double ratio = midSlot.IsfMmolPerUnit > 0 ? targetMid / midSlot.IsfMmolPerUnit : 1.0;
+        foreach (var slot in _isfCurveSlots)
+            slot.IsfMmolPerUnit = Math.Round(Math.Clamp(slot.IsfMmolPerUnit * ratio, 0.2, 15.0), 1);
+    }
+
+    private void OnIobSlotChanged(IobSlot slot, string? raw) { if (double.TryParse(raw, out var val)) slot.Weight = Math.Clamp(val, 0.0, 1.0); }
+    private void OnIsfSlotChanged(IsfSlot slot, string? raw) { if (double.TryParse(raw, out var val)) slot.IsfMmolPerUnit = Math.Clamp(val, 0.2, 15.0); }
+
     private async Task SaveAsync()
     {
-        if (_cfg is null) return; var u = UserCtx.Current;
-        if (Enum.TryParse<UserRole>(_selectedRole, out var role)) UserCtx.SetUser(u with { Roles = new HashSet<UserRole> { role } });
-        if (!Rbac.HasPermission(UserCtx.Current, Permissions.SettingsWrite, u.PatientId) && role != UserRole.Admin) { _msg = "Role updated; saving thresholds requires Clinician/Admin."; return; }
-        await Store.SaveConfigAsync(_cfg.ToRecord()); Bus.Publish("settings.updated", u.PatientId, _cfg.ToRecord()); _msg = "Saved.";
+        if (_cfg is null) return;
+        _cfg.ActionDurationHours = Math.Clamp(_cfg.ActionDurationHours, 0.5, MaxWindowHours);
+        _cfg.TimeZoneId = Tz.CurrentTimeZoneId;
+        _cfg.IobCurveJson = System.Text.Json.JsonSerializer.Serialize(_iobCurveSlots.Select(s => new CurvePoint(s.OffsetHours, s.Weight)));
+        _cfg.IsfCurveJson = System.Text.Json.JsonSerializer.Serialize(_isfCurveSlots.Select(s => new CurvePoint(s.BgMmol, s.IsfMmolPerUnit)));
+
+        var u = UserCtx.Current;
+        if (Enum.TryParse<UserRole>(_selectedRole, out var role))
+            UserCtx.SetUser(u with { Roles = new HashSet<UserRole> { role } });
+
+        if (!Rbac.HasPermission(UserCtx.Current, Permissions.SettingsWrite, u.PatientId) && role != UserRole.Admin)
+        {
+            _msg = "Role updated; saving thresholds requires Clinician/Admin.";
+            return;
+        }
+
+        var record = _cfg.ToRecord();
+        await Store.SaveConfigAsync(record);
+        Bus.Publish("settings.updated", u.PatientId, record);
+        _msg = "Saved.";
     }
+
+    private sealed class IobSlot { public double OffsetHours { get; set; } public double Weight { get; set; } }
+    private sealed class IsfSlot { public double BgMmol { get; set; } public double IsfMmolPerUnit { get; set; } }
+
     private sealed class MutableConfig
     {
-        public string PatientId { get; set; } = "patient-default"; public double BasalRatePerHour { get; set; }
+        public string PatientId { get; set; } = "patient-default";
+        public double BasalRatePerHour { get; set; }
         public double IcrGramsPerUnit { get; set; }
         public double CorrectionFactorMmolPerUnit { get; set; }
         public double TargetGlucoseMmol { get; set; }
@@ -47,7 +186,20 @@
         public double PeakHours { get; set; }
         public double MinIntervalHours { get; set; }
         public string TimeZoneId { get; set; } = "America/Toronto";
-        public static MutableConfig From(CalculationConfig c) => new() { PatientId = c.PatientId, BasalRatePerHour = c.BasalRatePerHour, IcrGramsPerUnit = c.IcrGramsPerUnit, CorrectionFactorMmolPerUnit = c.CorrectionFactorMmolPerUnit, TargetGlucoseMmol = c.TargetGlucoseMmol, MaxSingleDoseUnits = c.MaxSingleDoseUnits, ActionDurationHours = c.ActionDurationHours, PeakHours = c.PeakHours, MinIntervalHours = c.MinIntervalHours, TimeZoneId = c.TimeZoneId };
-        public CalculationConfig ToRecord() => new(PatientId, BasalRatePerHour, IcrGramsPerUnit, CorrectionFactorMmolPerUnit, TargetGlucoseMmol, MaxSingleDoseUnits, ActionDurationHours, PeakHours, MinIntervalHours, TimeZoneId);
+        public string IobCurveJson { get; set; } = "";
+        public string IsfCurveJson { get; set; } = "";
+
+        public static MutableConfig From(CalculationConfig c) => new()
+        {
+            PatientId = c.PatientId, BasalRatePerHour = c.BasalRatePerHour, IcrGramsPerUnit = c.IcrGramsPerUnit,
+            CorrectionFactorMmolPerUnit = c.CorrectionFactorMmolPerUnit, TargetGlucoseMmol = c.TargetGlucoseMmol,
+            MaxSingleDoseUnits = c.MaxSingleDoseUnits, ActionDurationHours = c.ActionDurationHours,
+            PeakHours = c.PeakHours, MinIntervalHours = c.MinIntervalHours, TimeZoneId = c.TimeZoneId,
+            IobCurveJson = c.IobCurveJson, IsfCurveJson = c.IsfCurveJson
+        };
+
+        public CalculationConfig ToRecord() => new(
+            PatientId, BasalRatePerHour, IcrGramsPerUnit, CorrectionFactorMmolPerUnit, TargetGlucoseMmol,
+            MaxSingleDoseUnits, ActionDurationHours, PeakHours, MinIntervalHours, TimeZoneId, IobCurveJson, IsfCurveJson);
     }
 }
