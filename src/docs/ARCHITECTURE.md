@@ -18,7 +18,7 @@ Domain & Storage Layer (InsulinBridge.Core)
 
 • ./src/InsulinBridge.Core/Models.cs — Domain entities: InjectionRecord, RecordTypes, DailySummary, IobDetailItem, CalculationConfig
 • ./src/InsulinBridge.Core/IInjectionStore.cs — Storage contract: CRUD, QueryRange(recordType), GetOrComputeDailySummary/Recompute
-• ./src/InsulinBridge.Core/InsulinCalculator.cs — Pure math engine: BuildDedupeKey, EstimateIobDetailed, CalculateMergedDose
+• ./src/InsulinBridge.Core/InsulinCalculator.cs — Pure math engine:  EstimateIobDetailed, CalculateMergedDose
 • ./src/InsulinBridge.Core/SqliteLogStore.cs — SQLite persistence (Injections + DailySummaries tables, WAL mode)
 
 Presentation & Host Layer (InsulinBridge.Blazor)
