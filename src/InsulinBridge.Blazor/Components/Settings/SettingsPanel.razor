@@ -1,5 +1,6 @@
-@using System.Globalization
+@implements IDisposable
 @using System.Text.Json
+@inject IJSRuntime JS
 @inject LocalizationService Lang
 @inject TimeZoneService Tz
 @inject ICurrentUserContext UserCtx
@@ -17,167 +18,43 @@
             <label><span>ICR (g/U)</span><input type="number" step="0.5" @bind="_cfg.IcrGramsPerUnit" /></label>
             <label>
                 <span>ISF Base (mmol/U)</span>
-                <input type="number" step="0.5" @bind="_cfg.CorrectionFactorMmolPerUnit" @bind:after="SyncIsfCurveFromBase" />
+                <input type="number" step="0.5" @bind="_cfg.CorrectionFactorMmolPerUnit" @bind:after="ResetAndRenderIsfAsync" />
             </label>
             <label><span>Target BG</span><input type="number" step="0.5" @bind="_cfg.TargetGlucoseMmol" /></label>
             <label><span>Max Single Dose</span><input type="number" step="0.5" @bind="_cfg.MaxSingleDoseUnits" /></label>
             <label>
                 <span>IOB Time End (h, max 8)</span>
-                <input type="number" min="0.5" max="8.0" step="0.25" @bind="_cfg.ActionDurationHours" @bind:after="RebuildIobCurve" />
+                <input type="number" min="0.5" max="8.0" step="0.25" @bind="_cfg.ActionDurationHours" @bind:after="ResetAndRenderIobAsync" />
             </label>
             <label>
                 <span>Peak Hours (h)</span>
-                <input type="number" min="0.25" max="6.0" step="0.25" @bind="_cfg.PeakHours" @bind:after="RebuildIobCurve" />
+                <input type="number" min="0.25" max="6.0" step="0.25" @bind="_cfg.PeakHours" @bind:after="ResetAndRenderIobAsync" />
             </label>
             <label><span>Min Interval (h)</span><input type="number" step="0.5" @bind="_cfg.MinIntervalHours" /></label>
-            <label>
-                <span>IOB Curve Preset</span>
-                <select @bind="_iobPreset" @bind:after="RebuildIobCurve">
-                    <option value="bell-standard">Bell Curve (1.5h Peak)</option>
-                    <option value="bell-early">Bell Curve (1.0h Peak)</option>
-                    <option value="bell-tail">Bell Curve (2.0h Peak)</option>
-                </select>
-            </label>
-            <label>
-                <span>Role (RBAC Stub)</span>
-                <select @bind="_selectedRole">
-                    <option value="Viewer">Viewer</option>
-                    <option value="Caregiver">Caregiver</option>
-                    <option value="Clinician">Clinician</option>
-                    <option value="Admin">Admin</option>
-                </select>
-            </label>
         </div>
 
-        @* 1. IOB 钟型消耗曲线 (竖立式 Equalizer: Value 上 / Slider 中 / Label 下) *@
         <div class="ib-eq-card">
             <div class="ib-eq-header">
-                <div>
-                    <strong>IOB 消耗速率曲线 (Bell Equalizer, 15-min step)</strong>
-                    <div style="font-size:0.78rem; color:#64748b;">
-                        起点慢 → @_cfg.PeakHours.ToString("0.00")h 峰值消耗最快 → @_cfg.ActionDurationHours.ToString("0.00")h 结束时归 0
-                    </div>
-                </div>
-                <div style="display:flex; gap:6px;">
-                    <button type="button" class="ib-btn" @onclick="NormalizeIobWeights">Normalize Sum=1</button>
-                    <button type="button" class="ib-btn" @onclick="RebuildIobCurve">Reset Bell</button>
-                </div>
+                <strong>1. IOB 消耗速率曲线（Chart.js 可拖拽，末端锁定为 0）</strong>
+                <button type="button" class="ib-btn" @onclick="ResetAndRenderIobAsync">Reset Bell</button>
             </div>
-
-            <svg class="ib-eq-chart" viewBox="0 0 600 100" preserveAspectRatio="none">
-                <polygon points="@BuildAreaPoints(_iobCurveSlots.Select(s => s.Weight).ToList(), GetIobMax())"
-                         fill="rgba(2,132,199,0.16)" />
-                <polyline points="@BuildLinePoints(_iobCurveSlots.Select(s => s.Weight).ToList(), GetIobMax())"
-                          fill="none" stroke="#0284c7" stroke-width="2.5" stroke-linejoin="round" />
-            </svg>
-
-            <div class="ib-eq-sliders">
-                @for (int i = 0; i < _iobCurveSlots.Count; i++)
-                {
-                    var slot = _iobCurveSlots[i];
-                    var isEnd = i == _iobCurveSlots.Count - 1;
-                    <div class="ib-eq-col @(isEnd ? "ib-eq-end-node" : "")">
-                        <span class="ib-eq-val">@slot.Weight.ToString("0.00")</span>
-                        <div class="ib-eq-slider-wrap">
-                            <input type="range"
-                                   class="ib-eq-slider-v"
-                                   min="0"
-                                   max="@GetIobMax().ToString("0.000", CultureInfo.InvariantCulture)"
-                                   step="0.005"
-                                   value="@slot.Weight.ToString("0.000", CultureInfo.InvariantCulture)"
-                                   disabled="@isEnd"
-                                   title="@($"{slot.OffsetHours:0.00}h: {slot.Weight:0.000}")"
-                                   @oninput="e => OnIobSlotChanged(slot, isEnd, e.Value?.ToString())" />
-                        </div>
-                        <span class="ib-eq-label">@FormatHourLabel(slot.OffsetHours)</span>
-                    </div>
-                }
-            </div>
+            <div style="height:220px;"><canvas id="ib-iob-curve-canvas"></canvas></div>
         </div>
 
-        @* 2. 剂量 -> 有效时长曲线 (竖立式 Equalizer: Value 上 / Slider 中 / Label 下) *@
         <div class="ib-eq-card">
             <div class="ib-eq-header">
-                <div>
-                    <strong>剂量 → 有效时长曲线 (Dose Duration Equalizer)</strong>
-                    <div style="font-size:0.78rem; color:#64748b;">
-                        剂量越大有效期越长，剂量越小有效期越短（右侧单调上升示意，最长 8.0h）
-                    </div>
-                </div>
-                <div style="display:flex; gap:6px;">
-                    <button type="button" class="ib-btn" @onclick="EnforceMonotonicDoseDuration">Enforce Monotonic</button>
-                    <button type="button" class="ib-btn" @onclick="ResetDoseDurationCurve">Reset Default</button>
-                </div>
+                <strong>2. 剂量 → 有效时长曲线（Chart.js 可拖拽，单调递增）</strong>
+                <button type="button" class="ib-btn" @onclick="ResetAndRenderDoseAsync">Reset Default</button>
             </div>
-
-            <svg class="ib-eq-chart" viewBox="0 0 600 100" preserveAspectRatio="none">
-                <polygon points="@BuildAreaPoints(_doseDurationSlots.Select(s => s.DurationHours).ToList(), 8.0)"
-                         fill="rgba(16,185,129,0.16)" />
-                <polyline points="@BuildLinePoints(_doseDurationSlots.Select(s => s.DurationHours).ToList(), 8.0)"
-                          fill="none" stroke="#10b981" stroke-width="2.5" stroke-linejoin="round" />
-            </svg>
-
-            <div class="ib-eq-sliders">
-                @foreach (var slot in _doseDurationSlots)
-                {
-                    <div class="ib-eq-col">
-                        <span class="ib-eq-val" style="color:#047857;">@slot.DurationHours.ToString("0.0")h</span>
-                        <div class="ib-eq-slider-wrap">
-                            <input type="range"
-                                   class="ib-eq-slider-v"
-                                   style="accent-color:#10b981;"
-                                   min="1.0"
-                                   max="8.0"
-                                   step="0.25"
-                                   value="@slot.DurationHours.ToString("0.00", CultureInfo.InvariantCulture)"
-                                   title="@($"{slot.DoseUnits:0.#}U -> {slot.DurationHours:0.00}h")"
-                                   @oninput="e => OnDoseDurationChanged(slot, e.Value?.ToString())" />
-                        </div>
-                        <span class="ib-eq-label">@($"{slot.DoseUnits:0.#}U")</span>
-                    </div>
-                }
-            </div>
+            <div style="height:220px;"><canvas id="ib-dose-curve-canvas"></canvas></div>
         </div>
 
-        @* 3. ISF 血糖敏感度曲线 (竖立式 Equalizer: 单调向下，Value 上 / Slider 中 / Label 下) *@
         <div class="ib-eq-card">
             <div class="ib-eq-header">
-                <div>
-                    <strong>ISF 敏感度曲线 (BG → mmol/U，单调向下)</strong>
-                    <div style="font-size:0.78rem; color:#64748b;">
-                        血糖低时 1U 降糖多（左高），血糖高时 1U 降糖少（右低）
-                    </div>
-                </div>
-                <button type="button" class="ib-btn" @onclick="SyncIsfCurveFromBase">Apply BG Slope Preset</button>
+                <strong>3. ISF 敏感度曲线（Chart.js 可拖拽，单调向下）</strong>
+                <button type="button" class="ib-btn" @onclick="ResetAndRenderIsfAsync">Reset Default</button>
             </div>
-
-            <svg class="ib-eq-chart" viewBox="0 0 600 100" preserveAspectRatio="none">
-                <polygon points="@BuildAreaPoints(_isfCurveSlots.Select(s => s.IsfMmolPerUnit).ToList(), 10.0)"
-                         fill="rgba(245,158,11,0.16)" />
-                <polyline points="@BuildLinePoints(_isfCurveSlots.Select(s => s.IsfMmolPerUnit).ToList(), 10.0)"
-                          fill="none" stroke="#d97706" stroke-width="2.5" stroke-linejoin="round" />
-            </svg>
-
-            <div class="ib-eq-sliders">
-                @foreach (var pt in _isfCurveSlots)
-                {
-                    <div class="ib-eq-col">
-                        <span class="ib-eq-val" style="color:#b45309;">@pt.IsfMmolPerUnit.ToString("0.0")</span>
-                        <div class="ib-eq-slider-wrap">
-                            <input type="range"
-                                   class="ib-eq-slider-v"
-                                   style="accent-color:#d97706;"
-                                   min="0.2"
-                                   max="10.0"
-                                   step="0.1"
-                                   value="@pt.IsfMmolPerUnit.ToString("0.0", CultureInfo.InvariantCulture)"
-                                   title="@($"BG {pt.BgMmol:0.0} -> {pt.IsfMmolPerUnit:0.0} mmol/U")"
-                                   @oninput="e => OnIsfSlotChanged(pt, e.Value?.ToString())" />
-                        </div>
-                        <span class="ib-eq-label">BG @pt.BgMmol.ToString("0")</span>
-                    </div>
-                }
-            </div>
+            <div style="height:220px;"><canvas id="ib-isf-curve-canvas"></canvas></div>
         </div>
 
         <div style="margin-top:14px; display:flex; align-items:center; gap:10px;">
@@ -191,170 +68,134 @@
 </div>
 
 @code {
-    private const double StepHours = 0.25;
-    private const double MaxWindowHours = 8.0;
-
     private MutableConfig? _cfg;
-    private string _selectedRole = "Caregiver";
-    private string _iobPreset = "bell-standard";
     private string? _msg;
-
-    private List<IobSlot> _iobCurveSlots = [];
-    private List<DoseDurationSlot> _doseDurationSlots = [];
-    private List<IsfSlot> _isfCurveSlots = [];
+    private DotNetObjectReference<SettingsPanel>? _selfRef;
+    private List<CurvePoint> _iobCurve = [];
+    private List<CurvePoint> _doseCurve = [];
+    private List<CurvePoint> _isfCurve = [];
 
     protected override async Task OnInitializedAsync()
     {
-        var patientId = UserCtx.Current.PatientId;
-        var c = await Store.GetConfigAsync(patientId);
+        var c = await Store.GetConfigAsync(UserCtx.Current.PatientId);
         _cfg = MutableConfig.From(c);
-        _selectedRole = UserCtx.Current.Roles.FirstOrDefault().ToString();
-
-        RebuildIobCurve();
-        ResetDoseDurationCurve();
-        InitDefaultIsfCurve();
+        _iobCurve = InsulinCalculator.BuildBellIobCurve(_cfg.ActionDurationHours, _cfg.PeakHours);
+        _doseCurve = InsulinCalculator.BuildDefaultDoseDurationCurve(_cfg.ActionDurationHours);
+        _isfCurve = InsulinCalculator.BuildDefaultIsfCurve(_cfg.CorrectionFactorMmolPerUnit);
     }
 
-    private void RebuildIobCurve()
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _selfRef = DotNetObjectReference.Create(this);
+            await RenderAllCurvesAsync();
+        }
+    }
+
+    private async Task RenderAllCurvesAsync()
+    {
+        if (_selfRef is null) return;
+        await JS.InvokeVoidAsync("ibChartJs.initDraggableCurve", "ib-iob-curve-canvas", new
+        {
+            label = "IOB Decay Weight",
+            labels = _iobCurve.Select(p => $"{p.Hours:0.##}h").ToList(),
+            values = _iobCurve.Select(p => p.Value).ToList(),
+            min = 0.0,
+            max = Math.Max(0.20, _iobCurve.Max(p => p.Value) * 1.25),
+            round = 4,
+            lockLastToZero = true,
+            monotonic = "none",
+            color = "#0284c7",
+            fillColor = "rgba(2,132,199,0.16)"
+        }, _selfRef, nameof(OnIobCurveDragged));
+
+        await JS.InvokeVoidAsync("ibChartJs.initDraggableCurve", "ib-dose-curve-canvas", new
+        {
+            label = "IOB Duration (h)",
+            labels = _doseCurve.Select(p => $"{p.Hours:0.#}U").ToList(),
+            values = _doseCurve.Select(p => p.Value).ToList(),
+            min = 1.0,
+            max = 8.0,
+            round = 2,
+            lockLastToZero = false,
+            monotonic = "inc",
+            color = "#10b981",
+            fillColor = "rgba(16,185,129,0.16)"
+        }, _selfRef, nameof(OnDoseCurveDragged));
+
+        await JS.InvokeVoidAsync("ibChartJs.initDraggableCurve", "ib-isf-curve-canvas", new
+        {
+            label = "ISF (mmol/U)",
+            labels = _isfCurve.Select(p => $"BG {p.Hours:0}").ToList(),
+            values = _isfCurve.Select(p => p.Value).ToList(),
+            min = 0.2,
+            max = 10.0,
+            round = 1,
+            lockLastToZero = false,
+            monotonic = "dec",
+            color = "#d97706",
+            fillColor = "rgba(245,158,11,0.16)"
+        }, _selfRef, nameof(OnIsfCurveDragged));
+    }
+
+    private async Task ResetAndRenderIobAsync()
     {
         if (_cfg is null) return;
-        _cfg.ActionDurationHours = Math.Clamp(_cfg.ActionDurationHours, 0.5, MaxWindowHours);
-
-        double peak = _iobPreset switch { "bell-early" => 1.0, "bell-tail" => 2.0, _ => 1.5 };
-        if (Math.Abs(_cfg.PeakHours - 1.5) < 0.001 && _iobPreset != "bell-standard")
-            _cfg.PeakHours = peak;
-
-        int slotCount = Math.Clamp((int)Math.Floor(Math.Min(_cfg.ActionDurationHours, MaxWindowHours) / StepHours), 2, 32);
-        var raw = InsulinCalculator.BuildBellIobCurve(_cfg.ActionDurationHours, _cfg.PeakHours > 0 ? _cfg.PeakHours : peak, StepHours);
-        _iobCurveSlots = raw.Take(slotCount)
-            .Select(p => new IobSlot { OffsetHours = p.Hours, Weight = p.Value })
-            .ToList();
-
-        if (_iobCurveSlots.Count > 0)
-            _iobCurveSlots[^1].Weight = 0.0;
+        _iobCurve = InsulinCalculator.BuildBellIobCurve(_cfg.ActionDurationHours, _cfg.PeakHours);
+        await RenderAllCurvesAsync();
     }
 
-    private void NormalizeIobWeights()
+    private async Task ResetAndRenderDoseAsync()
     {
-        if (_iobCurveSlots.Count <= 1) return;
-        double sum = _iobCurveSlots.Take(_iobCurveSlots.Count - 1).Sum(s => s.Weight);
-        if (sum <= 0) return;
-        for (int i = 0; i < _iobCurveSlots.Count - 1; i++)
-            _iobCurveSlots[i].Weight = Math.Round(_iobCurveSlots[i].Weight / sum, 4);
-        _iobCurveSlots[^1].Weight = 0.0;
+        if (_cfg is null) return;
+        _doseCurve = InsulinCalculator.BuildDefaultDoseDurationCurve(_cfg.ActionDurationHours);
+        await RenderAllCurvesAsync();
     }
 
-    private void ResetDoseDurationCurve()
+    private async Task ResetAndRenderIsfAsync()
     {
-        double baseDur = _cfg?.ActionDurationHours > 0 ? _cfg.ActionDurationHours : 4.0;
-        _doseDurationSlots = InsulinCalculator.BuildDefaultDoseDurationCurve(baseDur)
-            .Select(p => new DoseDurationSlot { DoseUnits = p.Hours, DurationHours = p.Value })
-            .ToList();
+        if (_cfg is null) return;
+        _isfCurve = InsulinCalculator.BuildDefaultIsfCurve(_cfg.CorrectionFactorMmolPerUnit);
+        await RenderAllCurvesAsync();
     }
 
-    private void EnforceMonotonicDoseDuration()
+    [JSInvokable]
+    public void OnIobCurveDragged(double[] values)
     {
-        for (int i = 1; i < _doseDurationSlots.Count; i++)
-        {
-            if (_doseDurationSlots[i].DurationHours < _doseDurationSlots[i - 1].DurationHours)
-                _doseDurationSlots[i].DurationHours = _doseDurationSlots[i - 1].DurationHours;
-        }
+        for (int i = 0; i < Math.Min(_iobCurve.Count, values.Length); i++)
+            _iobCurve[i] = _iobCurve[i] with { Value = values[i] };
     }
 
-    private void InitDefaultIsfCurve()
+    [JSInvokable]
+    public void OnDoseCurveDragged(double[] values)
     {
-        double baseIsf = _cfg?.CorrectionFactorMmolPerUnit > 0 ? _cfg.CorrectionFactorMmolPerUnit : 4.0;
-        _isfCurveSlots = InsulinCalculator.BuildDefaultIsfCurve(baseIsf)
-            .Select(p => new IsfSlot { BgMmol = p.Hours, IsfMmolPerUnit = p.Value }).ToList();
+        for (int i = 0; i < Math.Min(_doseCurve.Count, values.Length); i++)
+            _doseCurve[i] = _doseCurve[i] with { Value = values[i] };
     }
 
-    private void SyncIsfCurveFromBase()
+    [JSInvokable]
+    public void OnIsfCurveDragged(double[] values)
     {
-        if (_cfg is null || _isfCurveSlots.Count == 0) return;
-        double targetMid = _cfg.CorrectionFactorMmolPerUnit > 0 ? _cfg.CorrectionFactorMmolPerUnit : 4.0;
-        var midSlot = _isfCurveSlots.FirstOrDefault(s => Math.Abs(s.BgMmol - 7.0) < 0.01) ?? _isfCurveSlots[_isfCurveSlots.Count / 2];
-        double ratio = midSlot.IsfMmolPerUnit > 0 ? targetMid / midSlot.IsfMmolPerUnit : 1.0;
-        foreach (var slot in _isfCurveSlots)
-            slot.IsfMmolPerUnit = Math.Round(Math.Clamp(slot.IsfMmolPerUnit * ratio, 0.2, 10.0), 1);
-    }
-
-    private void OnIobSlotChanged(IobSlot slot, bool isEnd, string? raw)
-    {
-        if (isEnd) { slot.Weight = 0.0; return; }
-        if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var val))
-            slot.Weight = Math.Clamp(Math.Round(val, 4), 0.0, 1.0);
-    }
-
-    private void OnDoseDurationChanged(DoseDurationSlot slot, string? raw)
-    {
-        if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var val))
-            slot.DurationHours = Math.Clamp(Math.Round(val, 2), 1.0, MaxWindowHours);
-    }
-
-    private void OnIsfSlotChanged(IsfSlot slot, string? raw)
-    {
-        if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var val))
-            slot.IsfMmolPerUnit = Math.Clamp(Math.Round(val, 1), 0.2, 10.0);
-    }
-
-    private double GetIobMax()
-        => Math.Max(0.20, Math.Round((_iobCurveSlots.Count > 0 ? _iobCurveSlots.Max(s => s.Weight) : 0.15) * 1.25, 2));
-
-    private static string FormatHourLabel(double hours)
-    {
-        var mins = (int)Math.Round(hours * 60);
-        return mins % 60 == 0 ? $"{mins / 60}h" : $"{hours:0.##}";
-    }
-
-    private static string BuildLinePoints(List<double> values, double maxY)
-    {
-        if (values.Count == 0 || maxY <= 0) return "";
-        double w = 600.0, h = 92.0, padTop = 6.0;
-        var pts = new List<string>(values.Count);
-        for (int i = 0; i < values.Count; i++)
-        {
-            double x = values.Count == 1 ? w / 2 : (w * i) / (values.Count - 1);
-            double y = padTop + h * (1.0 - Math.Clamp(values[i] / maxY, 0.0, 1.0));
-            pts.Add($"{x.ToString("0.0", CultureInfo.InvariantCulture)},{y.ToString("0.0", CultureInfo.InvariantCulture)}");
-        }
-        return string.Join(" ", pts);
-    }
-
-    private static string BuildAreaPoints(List<double> values, double maxY)
-    {
-        var line = BuildLinePoints(values, maxY);
-        if (string.IsNullOrEmpty(line)) return "";
-        return $"0,98 {line} 600,98";
+        for (int i = 0; i < Math.Min(_isfCurve.Count, values.Length); i++)
+            _isfCurve[i] = _isfCurve[i] with { Value = values[i] };
     }
 
     private async Task SaveAsync()
     {
         if (_cfg is null) return;
-        _cfg.ActionDurationHours = Math.Clamp(_cfg.ActionDurationHours, 0.5, MaxWindowHours);
         _cfg.TimeZoneId = Tz.CurrentTimeZoneId;
-        _cfg.IobCurveJson = JsonSerializer.Serialize(_iobCurveSlots.Select(s => new CurvePoint(s.OffsetHours, s.Weight)));
-        _cfg.IsfCurveJson = JsonSerializer.Serialize(_isfCurveSlots.Select(s => new CurvePoint(s.BgMmol, s.IsfMmolPerUnit)));
-        _cfg.DoseDurationCurveJson = JsonSerializer.Serialize(_doseDurationSlots.Select(s => new CurvePoint(s.DoseUnits, s.DurationHours)));
-
-        var u = UserCtx.Current;
-        if (Enum.TryParse<UserRole>(_selectedRole, out var role))
-            UserCtx.SetUser(u with { Roles = new HashSet<UserRole> { role } });
-
-        if (!Rbac.HasPermission(UserCtx.Current, Permissions.SettingsWrite, u.PatientId) && role != UserRole.Admin)
-        {
-            _msg = "Role updated; saving thresholds requires Clinician/Admin.";
-            return;
-        }
+        _cfg.IobCurveJson = JsonSerializer.Serialize(_iobCurve);
+        _cfg.DoseDurationCurveJson = JsonSerializer.Serialize(_doseCurve);
+        _cfg.IsfCurveJson = JsonSerializer.Serialize(_isfCurve);
 
         var record = _cfg.ToRecord();
         await Store.SaveConfigAsync(record);
-        Bus.Publish("settings.updated", u.PatientId, record);
+        Bus.Publish("settings.updated", UserCtx.Current.PatientId, record);
         _msg = "Saved.";
     }
 
-    private sealed class IobSlot { public double OffsetHours { get; set; } public double Weight { get; set; } }
-    private sealed class DoseDurationSlot { public double DoseUnits { get; set; } public double DurationHours { get; set; } }
-    private sealed class IsfSlot { public double BgMmol { get; set; } public double IsfMmolPerUnit { get; set; } }
+    public void Dispose() => _selfRef?.Dispose();
 
     private sealed class MutableConfig
     {

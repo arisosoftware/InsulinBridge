@@ -87,12 +87,12 @@ public static class InsulinCalculator
         double scale = safeBase / 4.0;
         double[] bgs = [4.0, 5.0, 7.0, 9.0, 12.0, 15.0, 18.0];
         double[] factors = [5.5, 5.0, 4.0, 3.0, 1.8, 1.0, 0.8];
-        return bgs.Zip(factors, (bg, f) => new CurvePoint(bg, Math.Round(Math.Clamp(f * scale, 0.2, 10.0), 2))).ToList();
+        return bgs.Zip(factors, (bg, f) => new CurvePoint(bg, Math.Round(Math.Clamp(f * scale, 0.2, 15.0), 2))).ToList();
     }
 
     public static List<CurvePoint> BuildDefaultDoseDurationCurve(double baseDurationHours)
     {
-        double baseDur = baseDurationHours > 0 ? baseDurationHours : 4.0;
+        double baseDur = Math.Clamp(baseDurationHours > 0 ? baseDurationHours : 4.0, 1.0, 8.0);
         double[] doses = [1.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 15.0];
         return doses.Select(u => new CurvePoint(u, Math.Round(Math.Clamp(baseDur * Math.Pow(u / 5.0, 0.25), 1.5, 8.0), 2))).ToList();
     }
@@ -115,6 +115,7 @@ public static class InsulinCalculator
     {
         var baseCurve = ParseCurveOrDefault(cfg.IobCurveJson, () => BuildBellIobCurve(cfg.ActionDurationHours, cfg.PeakHours));
         var durCurve = ParseCurveOrDefault(cfg.DoseDurationCurveJson, () => BuildDefaultDoseDurationCurve(cfg.ActionDurationHours));
+
         var details = new List<IobDetailItem>();
         var recent3h = new List<IobDetailItem>();
         double total = 0, minElapsed = double.PositiveInfinity;
@@ -125,14 +126,10 @@ public static class InsulinCalculator
                 continue;
 
             double elapsed = (nowUtc - rec.TimestampUtc).TotalHours;
-            if (elapsed < 0)
-                continue;
-            if (elapsed < minElapsed)
-                minElapsed = elapsed;
+            if (elapsed < 0) continue;
+            if (elapsed < minElapsed) minElapsed = elapsed;
 
-            // 使用剂量->有效时长曲线插值（上限 8 小时）
             double effectiveDuration = Math.Clamp(InterpolatePolyline(durCurve, rec.Units), 0.5, 8.0);
-
             double ratio = 0.0;
             double decayRate = 0.0;
 
@@ -142,29 +139,18 @@ public static class InsulinCalculator
                 double sumAll = baseCurve.Sum(p => p.Value);
                 if (sumAll <= 0) sumAll = 1.0;
 
-                double consumed = 0.0;
-                foreach (var pt in baseCurve)
-                {
-                    if (pt.Hours <= scaledElapsed)
-                        consumed += pt.Value;
-                }
+                double consumed = baseCurve.Where(pt => pt.Hours <= scaledElapsed).Sum(pt => pt.Value);
                 ratio = Math.Clamp(1.0 - (consumed / sumAll), 0.0, 1.0);
                 double instWeight = InterpolatePolyline(baseCurve, scaledElapsed) / sumAll;
-                decayRate = Math.Round(rec.Units * instWeight * 4.0, 2); // U/h (15min step -> *4)
+                decayRate = Math.Round(rec.Units * instWeight * 4.0, 2);
             }
 
             double rem = Math.Round(rec.Units * ratio, 2);
             var item = new IobDetailItem(
-                rec.Id,
-                rec.TimestampUtc,
-                rec.Units,
-                Math.Round(elapsed, 2),
-                Math.Round(effectiveDuration, 2),
-                Math.Round(ratio, 3),
-                rem,
-                decayRate,
-                Math.Abs(elapsed - cfg.PeakHours) <= 0.5,
-                rec.Purpose);
+                rec.Id, rec.TimestampUtc, rec.Units,
+                Math.Round(elapsed, 2), Math.Round(effectiveDuration, 2),
+                Math.Round(ratio, 3), rem, decayRate,
+                Math.Abs(elapsed - cfg.PeakHours) <= 0.5, rec.Purpose);
 
             if (elapsed < effectiveDuration)
             {
@@ -172,9 +158,7 @@ public static class InsulinCalculator
                 details.Add(item);
             }
             if (elapsed <= 3.0)
-            {
                 recent3h.Add(item);
-            }
         }
 
         bool blocked = !double.IsPositiveInfinity(minElapsed) && minElapsed < cfg.MinIntervalHours;
@@ -202,14 +186,9 @@ public static class InsulinCalculator
         bool clamped = eff > cfg.MaxSingleDoseUnits;
 
         return new CalcResultDto(
-            Math.Round(basal, 1),
-            Math.Round(meal, 1),
-            Math.Round(corr, 1),
-            Math.Round(sub, 2),
-            Math.Round(Math.Min(eff, cfg.MaxSingleDoseUnits), 1),
-            Math.Round(effectiveIsf, 2),
-            clamped,
-            iob.IsStackingBlocked,
+            Math.Round(basal, 1), Math.Round(meal, 1), Math.Round(corr, 1),
+            Math.Round(sub, 2), Math.Round(Math.Min(eff, cfg.MaxSingleDoseUnits), 1),
+            Math.Round(effectiveIsf, 2), clamped, iob.IsStackingBlocked,
             req.CurrentGlucoseMmol is > 0 and < 3.9);
     }
 }

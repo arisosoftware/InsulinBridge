@@ -59,11 +59,11 @@ public sealed class InMemoryCurrentUserContext : ICurrentUserContext
 
 public sealed record CurvePoint(double Hours, double Value);
 
-public sealed record CurveProfile(
-    string PresetName,
-    double StepHours,
-    double MaxHours,
-    IReadOnlyList<CurvePoint> Points);
+public sealed record TimeSeriesPointDto(
+    DateTimeOffset TimestampUtc,
+    double? Value,
+    string? RecordType = null,
+    string? Purpose = null);
 
 public sealed record InjectionRecord(long Id, string PatientId, string RecordType, DateTimeOffset TimestampUtc, double Units, double CarbsGrams, double DurationHours, double GlucoseMmol, string Purpose, string DedupeKey);
 public sealed record InjectionCreateCommand(string PatientId, string RecordType, DateTimeOffset TimestampUtc, double Units, double CarbsGrams, double DurationHours, double GlucoseMmol, string Purpose);
