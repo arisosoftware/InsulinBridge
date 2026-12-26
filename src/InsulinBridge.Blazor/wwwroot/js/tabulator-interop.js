@@ -68,7 +68,7 @@ window.ibTabulator = (function () {
                 formatter: () =>
                     "<div style='display:flex; gap:6px; justify-content:center;'>" +
                     "<button type='button' class='ib-btn ib-edit-btn' style='padding:2px 8px;'>Edit</button>" +
-                    "<button type='button' class='ib-del-btn' style='padding:2px 8px;'>Del</button>" +
+                    "<button type='button' class='ib-btn ib-edit-btn' style='padding:2px 8px;'>Del</button>" +
                     "</div>",
                 cellClick: (e, cell) => {
                     const row = cell.getRow().getData();

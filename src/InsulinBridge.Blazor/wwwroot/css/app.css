@@ -239,14 +239,14 @@ body {
     box-shadow: var(--ib-shadow);
 }
 
-    .ib-card h3 {
-        margin: 0 0 1.25rem 0;
-        font-size: 1.15rem;
-        font-weight: 700;
-        color: var(--ib-text);
-        border-bottom: 1px solid var(--ib-border);
-        padding-bottom: 0.75rem;
-    }
+.ib-card h3 {
+    margin: 0 0 1.25rem 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--ib-text);
+    border-bottom: 1px solid var(--ib-border);
+    padding-bottom: 0.75rem;
+}
 
 /* 表单网格与控件 */
 .ib-grid-2 {
@@ -256,15 +256,15 @@ body {
     margin-bottom: 1.25rem;
 }
 
-    .ib-grid-2 label,
-    .ib-cell {
-        display: flex;
-        flex-direction: column;
-        gap: 0.4rem;
-        font-size: 0.88rem;
-        font-weight: 600;
-        color: #334155;
-    }
+.ib-grid-2 label,
+.ib-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: #334155;
+}
 
 input[type="text"],
 input[type="number"],

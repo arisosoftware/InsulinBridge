@@ -4,7 +4,7 @@
 @inject IInjectionStore Store
 @inject ServerEventBus Bus
 @inject TabulatorInterop TabInterop
-
+   <div class="ib-calc-inline" style="margin-top:10px; padding:10px; border:1px solid var(--ib-border, #ddd); border-radius:6px;">
 @* 顶部行：类型单选图标 + Save/Submit 按钮 *@
 <div class="ib-radio-row" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
     <div style="display:flex; align-items:center; gap:16px;">
@@ -37,13 +37,17 @@
                    class="ib-picker-hidden"
                    tabindex="-1"
                    aria-hidden="true" />
-            <button type="button" class="ib-btn ib-picker-btn" @onclick="OpenPickerAsync">📅</button>
             <input type="text" value="@_timeText" @oninput="OnTimeTextInput" placeholder="yyyy-MM-dd HH:mm" />
+            <button type="button" class="ib-btn ib-picker-btn" @onclick="OpenPickerAsync">📅</button>
             <button type="button" class="ib-btn" @onclick="ConfirmTimeAsync">Confirm</button>
             <button type="button" class="ib-btn" @onclick="SetNow">Now</button>
         </div>
     </div>
     <div class="ib-cell"><span>@Lang.T("field.glucose")</span><input type="number" step="0.1" @bind="_glucose" /></div>
+ 
+</div>
+
+<div class="ib-grid-2">
     @if (_recordType == RecordTypes.InsulinInject)
     {
         <div class="ib-cell"><span>@Lang.T("field.units")</span><input type="number" step="0.5" @bind="_units" /></div>
@@ -57,7 +61,7 @@
 {
     <div class="ib-calc-inline" style="margin-top:10px; padding:10px; border:1px solid var(--ib-border, #ddd); border-radius:6px;">
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-            <strong>@Lang.T("tab.calc")</strong>
+ 
             <label style="display:inline-flex; align-items:center; gap:4px;">
                 <span>@Lang.T("calc.windowHours")</span>
                 <input type="number" step="0.5" style="width:70px;" @bind="_windowHours" />
@@ -98,7 +102,7 @@
 {
     <div class="ib-alert ib-alert-danger">@_error</div>
 }
-
+    </div>
 @code {
     [Parameter] public InjectionRecord? EditingRecord { get; set; }
     [Parameter] public EventCallback OnSaved { get; set; }
@@ -194,7 +198,7 @@
         _timeText = n.ToString("yyyy-MM-dd HH:mm");
     }
 
-        private async Task SaveAsync()
+    private async Task SaveAsync()
     {
         _error = null;
         var u = UserCtx.Current;
