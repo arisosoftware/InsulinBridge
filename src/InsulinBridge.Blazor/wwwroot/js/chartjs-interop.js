@@ -91,7 +91,7 @@ window.ibChartJs = (function () {
             curveCharts.set(canvasId, chart);
         },
 
-        // 模块 2：时序监控报表（Chart.js + Luxon Time Scale + spanGaps + America/Toronto）
+        // 模块 2：时序监控报表（Chart.js + Luxon Time Scale + 虚线预测连接）
         initTimeSeriesMonitor: function (canvasId, payload) {
             const canvas = document.getElementById(canvasId);
             if (!canvas || typeof Chart === "undefined") return;
@@ -99,7 +99,9 @@ window.ibChartJs = (function () {
 
             const tz = payload.timeZone || "America/Toronto";
             const windowHours = payload.windowHours || 24;
-            const spanGapMs = payload.spanGapMs ?? (1000 * 60 * 30); // 默认仅连接 30 分钟内的断点
+            const spanGapMs = payload.spanGapMs ?? (1000 * 60 * 30); // 超过 30 分钟判定为断点
+            const dashPattern = payload.dashPattern || [5, 5];       // 预测虚线样式 [实线长度, 空白长度]
+
             const bgPoints = (payload.glucosePoints || []).map(p => ({ x: p.timestampUtc, y: p.value }));
             const targetPoints = (payload.targetPoints || []).map(p => ({ x: p.timestampUtc, y: p.value }));
             const dosePoints = (payload.doseBars || []).map(p => ({ x: p.timestampUtc, y: p.value }));
@@ -114,7 +116,19 @@ window.ibChartJs = (function () {
                     borderWidth: 2,
                     pointRadius: 3,
                     tension: 0.25,
-                    spanGaps: spanGapMs,
+                    spanGaps: true, // 允许跨断点连线，由 segment 动态控制虚实线
+                    segment: {
+                        borderDash: function (ctx) {
+                            if (!ctx.p0 || !ctx.p1) return undefined;
+                            const dt = Math.abs(ctx.p1.parsed.x - ctx.p0.parsed.x);
+                            return dt > spanGapMs ? dashPattern : undefined;
+                        },
+                        borderColor: function (ctx) {
+                            if (!ctx.p0 || !ctx.p1) return undefined;
+                            const dt = Math.abs(ctx.p1.parsed.x - ctx.p0.parsed.x);
+                            return dt > spanGapMs ? "rgba(220,38,38,0.55)" : "#dc2626";
+                        }
+                    },
                     yAxisID: "y"
                 }
             ];
@@ -124,10 +138,11 @@ window.ibChartJs = (function () {
                     label: payload.targetLabel || "Target",
                     data: targetPoints,
                     borderColor: "#0ea5e9",
-                    borderDash: [6, 4],
+                    borderDash:[6, 4],
                     borderWidth: 1.5,
                     pointRadius: 0,
                     tension: 0.25,
+                    spanGaps: true,
                     yAxisID: "y"
                 });
             }
@@ -205,4 +220,5 @@ window.ibChartJs = (function () {
             destroyIfExists(monitorCharts, canvasId);
         }
     };
+
 })();

@@ -4,8 +4,8 @@ public sealed class TimeZoneService
 {
     public static readonly IReadOnlyList<(string Id, string LabelZh, string LabelEn)> SupportedTimeZones =
     [
-        ("America/Toronto", "多伦多 (ET)", "Toronto (ET)"),
-        ("America/Vancouver", "温哥华 (PT)", "Vancouver (PT)"),
+        ("Canada/Toronto", "多伦多 (ET)", "Toronto (ET)"),
+        ("Canada/Vancouver", "温哥华 (PT)", "Vancouver (PT)"),
         ("America/New_York", "纽约 (ET)", "New York (ET)"),
         ("Asia/Shanghai", "上海 (CST)", "Shanghai (CST)"),
         ("Asia/Hong_Kong", "香港 (HKT)", "Hong Kong (HKT)"),
@@ -49,8 +49,8 @@ public sealed class TimeZoneService
         {
             var fallback = timeZoneId switch
             {
-                "America/Toronto" or "America/New_York" => "Eastern Standard Time",
-                "America/Vancouver" => "Pacific Standard Time",
+                "Canada/Toronto" or "America/New_York" => "Eastern Standard Time",
+                "Canada/Vancouver" => "Pacific Standard Time",
                 "Asia/Shanghai" or "Asia/Hong_Kong" => "China Standard Time",
                 "Europe/London" => "GMT Standard Time",
                 _ => "UTC"
