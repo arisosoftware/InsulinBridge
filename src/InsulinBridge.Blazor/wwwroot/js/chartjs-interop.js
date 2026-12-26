@@ -105,6 +105,7 @@ window.ibChartJs = (function () {
             const bgPoints = (payload.glucosePoints || []).map(p => ({ x: p.timestampUtc, y: p.value }));
             const targetPoints = (payload.targetPoints || []).map(p => ({ x: p.timestampUtc, y: p.value }));
             const dosePoints = (payload.doseBars || []).map(p => ({ x: p.timestampUtc, y: p.value }));
+            const iobPoints = (payload.iobPoints || []).map(p => ({ x: p.timestampUtc, y: p.value }));
 
             const now = luxon.DateTime.now().setZone(tz);
             const datasets = [
@@ -157,6 +158,22 @@ window.ibChartJs = (function () {
                     yAxisID: "yDose"
                 });
             }
+
+            if (iobPoints.length > 0) {
+                datasets.push({
+                    label: payload.iobLabel || "Est. IOB (U)",
+                    data: iobPoints,
+                    borderColor: "#7c3aed",
+                    backgroundColor: "rgba(124,58,237,0.12)",
+                    borderWidth: 2,
+                    pointRadius: 0,
+                    pointHoverRadius: 4,
+                    fill: true,
+                    tension: 0.3,
+                    spanGaps: true,
+                    yAxisID: "yDose"
+                });
+            }            
 
             const chart = new Chart(canvas.getContext("2d"), {
                 type: "line",

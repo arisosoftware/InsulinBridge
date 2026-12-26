@@ -23,12 +23,13 @@
     </div>
 
     <div class="ib-kpi-group report-kpis">
-        <span>Samples: <b>@_count</b></span>
-        <span>Avg BG: <b>@_avgBg.ToString("0.0")</b></span>
-        <span>TIR (4.0-10.0): <b>@_tir.ToString("0.0")%</b></span>
-        <span>Total Units: <b>@_totalUnits.ToString("0.0") U</b></span>
-        <span>TZ: <b>@Tz.CurrentTimeZoneId</b></span>
-    </div>
+            <span>Samples: <b>@_count</b></span>
+            <span>Avg BG: <b>@_avgBg.ToString("0.0")</b></span>
+            <span>TIR (4.0-10.0): <b>@_tir.ToString("0.0")%</b></span>
+            <span>Total Units: <b>@_totalUnits.ToString("0.0") U</b></span>
+            <span>Est. IOB (Now): <b>@_currentIob.ToString("0.00") U</b></span>
+            <span>TZ: <b>@Tz.CurrentTimeZoneId</b></span>
+        </div>
 
     <div class="ib-chart-wrap report-chart">
         <canvas id="ib-monitor-canvas"></canvas>
@@ -38,6 +39,7 @@
 @code {
     private readonly int[] _windows = [3, 6, 12, 24, 48, 72];
     private int _windowHours = 24;
+    private double _currentIob;
 
     private List<InjectionRecord> _cachedRecords = [];
     private DateTimeOffset _lastFetchUtc = DateTimeOffset.UtcNow;
@@ -111,10 +113,17 @@
         var cfg = await Store.GetConfigAsync(pid);
 
         _lastFetchUtc = DateTimeOffset.UtcNow;
-        var fromUtc = _lastFetchUtc.AddHours(-72);
+        // 多往前取 8 小时历史，确保 72H 窗口左边缘的存量 IOB 计算准确
+        var fetchFromUtc = _lastFetchUtc.AddHours(-80);
+        var windowCutoff72h = _lastFetchUtc.AddHours(-72);
 
-        _cachedRecords = (await Store.QueryRangeAsync(pid, fromUtc, _lastFetchUtc, "all", dedupe: true))
+        var allFetched = (await Store.QueryRangeAsync(pid, fetchFromUtc, _lastFetchUtc, "all", dedupe: true))
             .OrderBy(r => r.TimestampUtc)
+            .ToList();
+
+        // KPI 与 BG/Dose 展示仍只取最近 72H
+        _cachedRecords = allFetched
+            .Where(r => r.TimestampUtc >= windowCutoff72h)
             .ToList();
 
         RecalculateKpis();
@@ -131,6 +140,14 @@
             .Select(r => new TimeSeriesPointDto(r.TimestampUtc, r.Units, r.RecordType, r.Purpose))
             .ToList();
 
+        // ── 计算 15 分钟网格上的估算 IOB 曲线 ──
+        var injections = allFetched
+            .Where(r => r.RecordType == RecordTypes.InsulinInject && r.Units > 0)
+            .ToList();
+
+        var iobPts = BuildIobSeries(injections, cfg, windowCutoff72h, _lastFetchUtc, stepMinutes: 15);
+        _currentIob = iobPts.Count > 0 ? iobPts[^1].Value??0 : 0;
+
         await JS.InvokeVoidAsync("ibChartJs.initTimeSeriesMonitor", "ib-monitor-canvas", new
         {
             timeZone = Tz.CurrentTimeZoneId,
@@ -141,12 +158,83 @@
             bgLabel = "BG (mmol/L)",
             targetLabel = $"Target ({cfg.TargetGlucoseMmol:0.0})",
             doseLabel = "Dose (U)",
+            iobLabel = "Est. IOB (U)",
             glucosePoints = bgPts,
             targetPoints = targetPts,
-            doseBars = doseBars
+            doseBars = doseBars,
+            iobPoints = iobPts
         });
 
         StateHasChanged();
+    }
+    /// <summary>
+    /// 在 [fromUtc, toUtc] 区间按固定步长（默认 15 分钟）叠加估算剩余 IOB。
+    /// 若你的 InsulinCalculator 已提供 EstimateIobDetailed / 多针叠加方法，可直接替换为调用该方法。
+    /// </summary>
+    private static List<TimeSeriesPointDto> BuildIobSeries(
+        IReadOnlyList<InjectionRecord> injections,
+        CalculationConfig cfg,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        int stepMinutes = 15)
+    {
+        var result = new List<TimeSeriesPointDto>();
+        if (fromUtc >= toUtc) return result;
+
+        // 兜底：当未传入逐针 DurationHours 时使用默认 4.0h 钟形曲线
+        var fallbackCurve = InsulinCalculator.BuildBellIobCurve(4.0, 1.25, 0.25);
+
+        for (var t = fromUtc; t <= toUtc; t = t.AddMinutes(stepMinutes))
+        {
+            double totalIob = 0;
+            foreach (var inj in injections)
+            {
+                double elapsedHours = (t - inj.TimestampUtc).TotalHours;
+                if (elapsedHours < 0) continue;
+
+                double duration = inj.DurationHours > 0 ? inj.DurationHours : 4.0;
+                if (elapsedHours >= duration) continue;
+
+                // 若你已在 InsulinCalculator 中实现基于 DoseReleaseMatrix 的释放比例，可在此替换
+                double curveVal = EstimateRemainingFraction(elapsedHours, duration, fallbackCurve);
+                totalIob += inj.Units * curveVal;
+            }
+
+            result.Add(new TimeSeriesPointDto(t, Math.Round(totalIob, 2)));
+        }
+
+        return result;
+    }
+    
+    /// <summary>
+    /// 根据已归一化（总和为 1）的 15 分钟释放曲线估算 t 时刻剩余 IOB 比例（1 - 累计释放比例）。
+    /// </summary>
+    private static double EstimateRemainingFraction(
+        double elapsedHours,
+        double durationHours,
+        IReadOnlyList<CurvePoint> bellRateCurve)
+    {
+        if (elapsedHours <= 0) return 1.0;
+        if (elapsedHours >= durationHours) return 0.0;
+
+        // 将实际持续时间归一化映射到参考曲线的时间轴
+        double maxRefHours = bellRateCurve.Count > 0 ? bellRateCurve[^1].Hours : 4.0;
+        double scaledElapsed = elapsedHours / durationHours * maxRefHours;
+
+        double released = 0;
+        foreach (var pt in bellRateCurve)
+        {
+            if (pt.Hours <= scaledElapsed)
+            {
+                released += pt.Value;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return Math.Clamp(1.0 - released, 0.0, 1.0);
     }
 
     public async Task OnActivatedAsync() => await LoadChartAsync();

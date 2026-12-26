@@ -16,7 +16,7 @@ InsulinBridge is a layered .NET Blazor Web App structured into four distinct bou
 - **1U × 15-Min Release Matrix (`DoseReleaseMatrix`)**: Each integer dose tier (e.g., `1U`–`15U`+) holds its own 15-minute release schedule until depletion (capped up to configured horizon, e.g., 8h), supporting per-tier editing without forcing a single proportional formula.
 - **Multi-Bolus Superposition & Forward BG Simulation**: Each injection is mapped onto the 15-minute grid, summed across concurrent boluses to compute `ActiveReleaseRate` and `RemainingIob`, and combined with current BG, carbs, basal rate, and glucose-interpolated ISF to project `PredictedBg`.
 - **Residuals & Auto-Regression**: Aligns `ObservedBg` to the 15-minute grid, computes `Residual = PredictedBg - ObservedBg`, persists audit records, and supports constrained auto-regression (preview before applying) alongside manual curve dragging.
-- **Visualization Pipeline**: Report charts render stacked per-injection IOB areas plus a total IOB curve, natural cubic-spline interpolation across observed BG points (retaining raw markers), predicted BG overlays, and residual indicators.
+- **Visualization Pipeline**: Report charts render observed BG points (with dashed gap connections over `spanGapMs`), target BG line, bolus dose bars, and an **estimated total IOB area curve** sampled on a 15-minute grid (with an extra 8-hour historical lookback buffer to preserve left-edge accuracy). Stacked per-injection IOB areas, natural cubic-spline interpolation, predicted BG overlays, and residual indicators build on this same pipeline.
 
 ### Directory Tree
 
@@ -68,7 +68,6 @@ InsulinBridge/
 
 
 
-
     File Path Descriptions
 Domain & Storage Layer (InsulinBridge.Core)
 ./src/InsulinBridge.Core/Models.cs — Domain entities: InjectionRecord, RecordTypes, DailySummary, IobDetailItem, CalculationConfig, CurvePoint, TimeSeriesPointDto, release matrix/simulation DTOs, and residual records.
@@ -102,7 +101,10 @@ Presentation & Host Layer (InsulinBridge.Blazor)
 
 ./src/InsulinBridge.Blazor/Components/Calc/CalcPanel.razor — Merged bolus dose calculator with live IOB deduction and stacking warning details.
 
-./src/InsulinBridge.Blazor/Components/Report/ReportPanel.razor — Time-window monitoring (3H–72H), stacked per-injection IOB area + IOB curve, cubic-spline observed BG, predicted BG, residuals, and auto-regression preview/apply.
+./src/InsulinBridge.Blazor/Components/Report/ReportPanel.razor — Time-window monitoring (3H–72H), KPI bar (including live estimated IOB), 15-min estimated total IOB curve (8h lookback buffer), BG/target/dose overlays, plus planned cubic-spline BG, predicted BG, residuals, and auto-regression preview/apply.
+
+./src/InsulinBridge.Blazor/wwwroot/js/chartjs-interop.js — Unified Chart.js interop: draggable parameter curves (chartjs-plugin-dragdata), Luxon time-scale monitoring (spanGaps + dashed gap segments), right-axis bolus bars & estimated IOB area curve, and cubic-spline overlays.
+
 
 ./src/InsulinBridge.Blazor/Components/Settings/SettingsPanel.razor — System parameter persistence, Tabulator 1U × 15-min release matrix DataGrid with column-click selection, linked Chart.js curve editor, ISF/dose-duration curves, and SSE broadcast.
 
