@@ -131,3 +131,7 @@ case "$OUTPUT_MODE" in
         fi
         ;;
 esac
+
+
+# this is to get the filelist
+# find src \( -name "obj" -o -name "bin" \) -prune -o   -type f \( -name "*.cs" -o -name "*.razor" -o -name "*.css" -o -name "*.js" -o -name "*.md" \)   -printf '    "%p"\n' | sort
