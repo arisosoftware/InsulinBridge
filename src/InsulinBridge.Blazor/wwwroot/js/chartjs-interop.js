@@ -197,21 +197,22 @@ window.ibChartJs = (function () {
                             },
                             grid: { color: "#f1f5f9" }
                         },
+                        // 位于 initTimeSeriesMonitor -> options.scales
+                        yDose: {
+                            type: "linear",
+                            position: "left",          // 原为 "right"，现移至左侧
+                            beginAtZero: true,
+                            suggestedMax: 15,
+                            title: { display: true, text: "Units (U)" },
+                            grid: { color: "#f1f5f9" } // 主网格线跟随左轴
+                        },
                         y: {
                             type: "linear",
-                            position: "left",
+                            position: "right",         // 原为 "left"，现移至右侧
                             suggestedMin: 3,
                             suggestedMax: 16,
                             title: { display: true, text: "mmol/L" },
-                            grid: { color: "#e2e8f0" }
-                        },
-                        yDose: {
-                            type: "linear",
-                            position: "right",
-                            suggestedMin: 0,
-                            suggestedMax: 15,
-                            title: { display: true, text: "Units (U)" },
-                            grid: { drawOnChartArea: false }
+                            grid: { drawOnChartArea: false } // 避免右轴网格线与左轴重叠
                         }
                     }
                 }
