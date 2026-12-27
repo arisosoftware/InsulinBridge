@@ -1,4 +1,8 @@
+@implements IDisposable
+@using System.Text.Json
+@inject IJSRuntime JS
 @inject LocalizationService Lang
+@inject TimeZoneService Tz
 @inject ICurrentUserContext UserCtx
 @inject IRbacPolicy Rbac
 @inject IInjectionStore Store
@@ -6,39 +10,221 @@
 
 <div class="ib-card">
     <h3>@Lang.T("tab.settings")</h3>
+
     @if (_cfg is not null)
     {
         <div class="ib-grid-2">
             <label><span>Basal U/h</span><input type="number" step="0.1" @bind="_cfg.BasalRatePerHour" /></label>
             <label><span>ICR (g/U)</span><input type="number" step="0.5" @bind="_cfg.IcrGramsPerUnit" /></label>
-            <label><span>ISF (mmol/U)</span><input type="number" step="0.5" @bind="_cfg.CorrectionFactorMmolPerUnit" /></label>
+            <label>
+                <span>ISF Base (mmol/U)</span>
+                <input type="number" step="0.5" @bind="_cfg.CorrectionFactorMmolPerUnit" @bind:after="ResetAndRenderIsfAsync" />
+            </label>
             <label><span>Target BG</span><input type="number" step="0.5" @bind="_cfg.TargetGlucoseMmol" /></label>
             <label><span>Max Single Dose</span><input type="number" step="0.5" @bind="_cfg.MaxSingleDoseUnits" /></label>
-            <label><span>IOB Duration (h)</span><input type="number" step="0.5" @bind="_cfg.ActionDurationHours" /></label>
+            <label>
+                <span>IOB Time End (h, max 8)</span>
+                <input type="number" min="0.5" max="8.0" step="0.25" @bind="_cfg.ActionDurationHours" @bind:after="ResetAndRenderIobAsync" />
+            </label>
+            <label>
+                <span>Peak Hours (h)</span>
+                <input type="number" min="0.25" max="6.0" step="0.25" @bind="_cfg.PeakHours" @bind:after="ResetAndRenderIobAsync" />
+            </label>
             <label><span>Min Interval (h)</span><input type="number" step="0.5" @bind="_cfg.MinIntervalHours" /></label>
-            <label><span>Role (RBAC Stub)</span><select @bind="_selectedRole"><option value="Viewer">Viewer</option><option value="Caregiver">Caregiver</option><option value="Clinician">Clinician</option><option value="Admin">Admin</option></select></label>
         </div>
-        <button type="button" class="ib-btn ib-btn-primary" @onclick="SaveAsync">@Lang.T("btn.save")</button>
-        @if (!string.IsNullOrEmpty(_msg)) { <span style="margin-left:8px">@_msg</span> }
+
+        <div class="ib-eq-card">
+            <div class="ib-eq-header">
+                <strong>1. IOB 消耗速率曲线（Chart.js 可拖拽，末端锁定为 0）</strong>
+                <button type="button" class="ib-btn" @onclick="ResetAndRenderIobAsync">Reset Bell</button>
+            </div>
+            <div style="height:220px;"><canvas id="ib-iob-curve-canvas"></canvas></div>
+        </div>
+
+        <div class="ib-eq-card">
+            <div class="ib-eq-header">
+                <strong>2. 剂量 → 有效时长曲线（Chart.js 可拖拽，单调递增）</strong>
+                <button type="button" class="ib-btn" @onclick="ResetAndRenderDoseAsync">Reset Default</button>
+            </div>
+            <div style="height:220px;"><canvas id="ib-dose-curve-canvas"></canvas></div>
+        </div>
+
+        <div class="ib-eq-card">
+            <div class="ib-eq-header">
+                <strong>3. ISF 敏感度曲线（Chart.js 可拖拽，单调向下）</strong>
+                <button type="button" class="ib-btn" @onclick="ResetAndRenderIsfAsync">Reset Default</button>
+            </div>
+            <div style="height:220px;"><canvas id="ib-isf-curve-canvas"></canvas></div>
+        </div>
+
+        <div style="margin-top:14px; display:flex; align-items:center; gap:10px;">
+            <button type="button" class="ib-btn ib-btn-primary" @onclick="SaveAsync">@Lang.T("btn.save")</button>
+            @if (!string.IsNullOrEmpty(_msg))
+            {
+                <span>@_msg</span>
+            }
+        </div>
     }
 </div>
 
 @code {
-    private MutableConfig? _cfg; private string _selectedRole = "Caregiver"; private string? _msg;
-    protected override async Task OnInitializedAsync() { var c = await Store.GetConfigAsync(UserCtx.Current.PatientId); _cfg = MutableConfig.From(c); _selectedRole = UserCtx.Current.Roles.FirstOrDefault().ToString(); }
+    private MutableConfig? _cfg;
+    private string? _msg;
+    private DotNetObjectReference<SettingsPanel>? _selfRef;
+    private List<CurvePoint> _iobCurve = [];
+    private List<CurvePoint> _doseCurve = [];
+    private List<CurvePoint> _isfCurve = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var c = await Store.GetConfigAsync(UserCtx.Current.PatientId);
+        _cfg = MutableConfig.From(c);
+        _iobCurve = InsulinCalculator.BuildBellIobCurve(_cfg.ActionDurationHours, _cfg.PeakHours);
+        _doseCurve = InsulinCalculator.BuildDefaultDoseDurationCurve(_cfg.ActionDurationHours);
+        _isfCurve = InsulinCalculator.BuildDefaultIsfCurve(_cfg.CorrectionFactorMmolPerUnit);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _selfRef = DotNetObjectReference.Create(this);
+            await RenderAllCurvesAsync();
+        }
+    }
+
+    private async Task RenderAllCurvesAsync()
+    {
+        if (_selfRef is null) return;
+        await JS.InvokeVoidAsync("ibChartJs.initDraggableCurve", "ib-iob-curve-canvas", new
+        {
+            label = "IOB Decay Weight",
+            labels = _iobCurve.Select(p => $"{p.Hours:0.##}h").ToList(),
+            values = _iobCurve.Select(p => p.Value).ToList(),
+            min = 0.0,
+            max = Math.Max(0.20, _iobCurve.Max(p => p.Value) * 1.25),
+            round = 4,
+            lockLastToZero = true,
+            monotonic = "none",
+            color = "#0284c7",
+            fillColor = "rgba(2,132,199,0.16)"
+        }, _selfRef, nameof(OnIobCurveDragged));
+
+        await JS.InvokeVoidAsync("ibChartJs.initDraggableCurve", "ib-dose-curve-canvas", new
+        {
+            label = "IOB Duration (h)",
+            labels = _doseCurve.Select(p => $"{p.Hours:0.#}U").ToList(),
+            values = _doseCurve.Select(p => p.Value).ToList(),
+            min = 1.0,
+            max = 8.0,
+            round = 2,
+            lockLastToZero = false,
+            monotonic = "inc",
+            color = "#10b981",
+            fillColor = "rgba(16,185,129,0.16)"
+        }, _selfRef, nameof(OnDoseCurveDragged));
+
+        await JS.InvokeVoidAsync("ibChartJs.initDraggableCurve", "ib-isf-curve-canvas", new
+        {
+            label = "ISF (mmol/U)",
+            labels = _isfCurve.Select(p => $"BG {p.Hours:0}").ToList(),
+            values = _isfCurve.Select(p => p.Value).ToList(),
+            min = 0.2,
+            max = 10.0,
+            round = 1,
+            lockLastToZero = false,
+            monotonic = "dec",
+            color = "#d97706",
+            fillColor = "rgba(245,158,11,0.16)"
+        }, _selfRef, nameof(OnIsfCurveDragged));
+    }
+
+    private async Task ResetAndRenderIobAsync()
+    {
+        if (_cfg is null) return;
+        _iobCurve = InsulinCalculator.BuildBellIobCurve(_cfg.ActionDurationHours, _cfg.PeakHours);
+        await RenderAllCurvesAsync();
+    }
+
+    private async Task ResetAndRenderDoseAsync()
+    {
+        if (_cfg is null) return;
+        _doseCurve = InsulinCalculator.BuildDefaultDoseDurationCurve(_cfg.ActionDurationHours);
+        await RenderAllCurvesAsync();
+    }
+
+    private async Task ResetAndRenderIsfAsync()
+    {
+        if (_cfg is null) return;
+        _isfCurve = InsulinCalculator.BuildDefaultIsfCurve(_cfg.CorrectionFactorMmolPerUnit);
+        await RenderAllCurvesAsync();
+    }
+
+    [JSInvokable]
+    public void OnIobCurveDragged(double[] values)
+    {
+        for (int i = 0; i < Math.Min(_iobCurve.Count, values.Length); i++)
+            _iobCurve[i] = _iobCurve[i] with { Value = values[i] };
+    }
+
+    [JSInvokable]
+    public void OnDoseCurveDragged(double[] values)
+    {
+        for (int i = 0; i < Math.Min(_doseCurve.Count, values.Length); i++)
+            _doseCurve[i] = _doseCurve[i] with { Value = values[i] };
+    }
+
+    [JSInvokable]
+    public void OnIsfCurveDragged(double[] values)
+    {
+        for (int i = 0; i < Math.Min(_isfCurve.Count, values.Length); i++)
+            _isfCurve[i] = _isfCurve[i] with { Value = values[i] };
+    }
+
     private async Task SaveAsync()
     {
-        if (_cfg is null) return; var u = UserCtx.Current;
-        if (Enum.TryParse<UserRole>(_selectedRole, out var role)) UserCtx.SetUser(u with { Roles = new HashSet<UserRole> { role } });
-        if (!Rbac.HasPermission(UserCtx.Current, Permissions.SettingsWrite, u.PatientId) && role != UserRole.Admin) { _msg = "Role updated; saving thresholds requires Clinician/Admin."; return; }
-        await Store.SaveConfigAsync(_cfg.ToRecord()); Bus.Publish("settings.updated", u.PatientId, _cfg.ToRecord()); _msg = "Saved.";
+        if (_cfg is null) return;
+        _cfg.TimeZoneId = Tz.CurrentTimeZoneId;
+        _cfg.IobCurveJson = JsonSerializer.Serialize(_iobCurve);
+        _cfg.DoseDurationCurveJson = JsonSerializer.Serialize(_doseCurve);
+        _cfg.IsfCurveJson = JsonSerializer.Serialize(_isfCurve);
+
+        var record = _cfg.ToRecord();
+        await Store.SaveConfigAsync(record);
+        Bus.Publish("settings.updated", UserCtx.Current.PatientId, record);
+        _msg = "Saved.";
     }
+
+    public void Dispose() => _selfRef?.Dispose();
+
     private sealed class MutableConfig
     {
-        public string PatientId { get; set; } = "patient-default"; public double BasalRatePerHour { get; set; } public double IcrGramsPerUnit { get; set; }
-        public double CorrectionFactorMmolPerUnit { get; set; } public double TargetGlucoseMmol { get; set; } public double MaxSingleDoseUnits { get; set; }
-        public double ActionDurationHours { get; set; } public double PeakHours { get; set; } public double MinIntervalHours { get; set; } public string TimeZoneId { get; set; } = "America/Toronto";
-        public static MutableConfig From(CalculationConfig c) => new() { PatientId = c.PatientId, BasalRatePerHour = c.BasalRatePerHour, IcrGramsPerUnit = c.IcrGramsPerUnit, CorrectionFactorMmolPerUnit = c.CorrectionFactorMmolPerUnit, TargetGlucoseMmol = c.TargetGlucoseMmol, MaxSingleDoseUnits = c.MaxSingleDoseUnits, ActionDurationHours = c.ActionDurationHours, PeakHours = c.PeakHours, MinIntervalHours = c.MinIntervalHours, TimeZoneId = c.TimeZoneId };
-        public CalculationConfig ToRecord() => new(PatientId, BasalRatePerHour, IcrGramsPerUnit, CorrectionFactorMmolPerUnit, TargetGlucoseMmol, MaxSingleDoseUnits, ActionDurationHours, PeakHours, MinIntervalHours, TimeZoneId);
+        public string PatientId { get; set; } = "patient-default";
+        public double BasalRatePerHour { get; set; }
+        public double IcrGramsPerUnit { get; set; }
+        public double CorrectionFactorMmolPerUnit { get; set; }
+        public double TargetGlucoseMmol { get; set; }
+        public double MaxSingleDoseUnits { get; set; }
+        public double ActionDurationHours { get; set; }
+        public double PeakHours { get; set; }
+        public double MinIntervalHours { get; set; }
+        public string TimeZoneId { get; set; } = "America/Toronto";
+        public string IobCurveJson { get; set; } = "";
+        public string IsfCurveJson { get; set; } = "";
+        public string DoseDurationCurveJson { get; set; } = "";
+
+        public static MutableConfig From(CalculationConfig c) => new()
+        {
+            PatientId = c.PatientId, BasalRatePerHour = c.BasalRatePerHour, IcrGramsPerUnit = c.IcrGramsPerUnit,
+            CorrectionFactorMmolPerUnit = c.CorrectionFactorMmolPerUnit, TargetGlucoseMmol = c.TargetGlucoseMmol,
+            MaxSingleDoseUnits = c.MaxSingleDoseUnits, ActionDurationHours = c.ActionDurationHours,
+            PeakHours = c.PeakHours, MinIntervalHours = c.MinIntervalHours, TimeZoneId = c.TimeZoneId,
+            IobCurveJson = c.IobCurveJson, IsfCurveJson = c.IsfCurveJson, DoseDurationCurveJson = c.DoseDurationCurveJson
+        };
+
+        public CalculationConfig ToRecord() => new(
+            PatientId, BasalRatePerHour, IcrGramsPerUnit, CorrectionFactorMmolPerUnit, TargetGlucoseMmol,
+            MaxSingleDoseUnits, ActionDurationHours, PeakHours, MinIntervalHours, TimeZoneId,
+            IobCurveJson, IsfCurveJson, DoseDurationCurveJson);
     }
 }

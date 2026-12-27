@@ -1,0 +1,27 @@
+.report-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.report-title {
+    margin: 0;
+    border: none;
+    padding: 0;
+}
+
+.report-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.report-kpis {
+    margin: 10px 0;
+}
+
+.report-chart {
+    height: 360px;
+}

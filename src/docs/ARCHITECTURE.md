@@ -1,165 +1,23 @@
-ARCHITECTURE.md
+# InsulinBridge System Architecture (Index)
 
-InsulinBridge System Architecture
+## 1. 全局拓扑与分层边界
+InsulinBridge 是基于 ASP.NET Core 8 + Blazor Web App 的血糖与胰岛素辅助管理系统，严格划分为以下 6 个功能模块（Modification Units）：
 
+| 模块 ID | 模块名称 | 核心职责 | 对应 HLD 文档 |
+| :--- | :--- | :--- | :--- |
+| **MOD-01** | Core & Storage | 纯确定性数学计算（IOB、释放矩阵叠加、BG预测、自回归）、SQLite WAL 持久化 | `docs/hld/MOD-01-Core-Storage.md` |
+| **MOD-02** | Calc (算量中心) | 三项合并算量、近 3h/窗口 IOB 逐针明细与熔断预警、15-15 低血糖规则卡 | `docs/hld/MOD-02-Calc.md` |
+| **MOD-03** | Injections (记录管理) | 录入/编辑表单（5项交互约束）、Tabulator 网格、批量 CSV 导入/导出与限流 | `docs/hld/MOD-03-Injections.md` |
+| **MOD-04** | Report (监控与分析) | 多时间窗（3H–72H）Chart.js 时序图、8h 回溯 IOB 面积曲线、残差分析与回归预览 | `docs/hld/MOD-04-Report.md` |
+| **MOD-05** | Settings (系统配置) | 1U×15min 释放矩阵与拖拽曲线联动编辑、基础参数持久化、i18n 与全局时区 | `docs/hld/MOD-05-Settings.md` |
+| **MOD-06** | Host & Shell | `Program.cs` 宿主、Minimal APIs、SSE 事件总线、`MainLayout`/`Home` 与 `DailySummaryBar` | `docs/hld/MOD-06-Host-Shell.md` |
 
-Overview
+## 2. 全局不可变契约 (Global Invariants)
+AI 在修改任何模块时，必须无条件遵守以下跨模块铁律：
+1. **时间基准**：后端存储与计算统一使用 `UTC` (`DateTimeOffset` / Ticks)；仅在 UI 展示或 `DateKey (yyyy-MM-dd)` 边界通过 `TimeZoneService` 转换为本地时区。
+2. **记录类型枚举**：`RecordType` 仅允许 `"insulin inject"` 与 `"checkpoint"`。**严禁**在 DTO、表单或后端兜底中默认写死为 `"insulin inject"`；当为 `"checkpoint"` 时，必须强制清洗 `Units = 0, CarbsGrams = 0, DurationHours = 0`。
+3. **跨模块通信**：UI 组件与后端 API 变更数据后，必须通过 `ServerEventBus` 广播事件（如 `injection.created`、`data.imported`、`settings.updated`），禁止组件间直接耦合状态。
+4. **单点修改 SOP**：修改特定功能时，仅允许改动目标模块 HLD 清单内的文件；若涉及实体或接口签名变更，必须同步更新 `MOD-01` 并验证 `InsulinBridge.TestConsole`。
 
-InsulinBridge is a layered .NET Blazor Web App structured into four distinct boundaries:
-1. Domain & Storage Layer (InsulinBridge.Core): Contains zero UI dependencies. InsulinCalculator provides deterministic math for deduplication keys, active Insulin-on-Board (IOB) decay curves, and merged bolus dose calculations. SqliteLogStore implements IInjectionStore using SQLite in Write-Ahead Logging (WAL) mode for concurrent read/write safety and precomputed daily metric caching.
-2. Presentation & Host Layer (InsulinBridge.Blazor): Program.cs configures dependency injection and exposes Minimal API endpoints (/export, /import, /events, /summary). App.razor and Routes.razor bootstrap the application into MainLayout.razor, which hosts global KPIs and navigation. Home.razor orchestrates the four domain panels (Calc, Injections, Report, Settings) alongside shared UI widgets (IobHoverBadge, DailySummaryBar).
-3. Application Services (InsulinBridge.Blazor/Services): ServerEventBus acts as an in-process pub/sub broker bridging UI mutations to real-time KPI updates and Server-Sent Events (SSE). LocalizationService provides runtime bilingual switching (zh/en) from a flat CSV dictionary, while TabulatorInterop encapsulates IJSRuntime lifecycle management for data grids.
-4. Static Assets & JS Interop (InsulinBridge.Blazor/wwwroot): Isolates browser-specific DOM behaviors, including datetime-local input synchronization, clipboard timestamp parsing, and Tabulator 6.x instance management.
-
-Project Structure
-
-
-Domain & Storage Layer (InsulinBridge.Core)
-
-• ./src/InsulinBridge.Core/Models.cs — Domain entities: InjectionRecord, RecordTypes, DailySummary, IobDetailItem, CalculationConfig
-• ./src/InsulinBridge.Core/IInjectionStore.cs — Storage contract: CRUD, QueryRange(recordType), GetOrComputeDailySummary/Recompute
-• ./src/InsulinBridge.Core/InsulinCalculator.cs — Pure math engine: BuildDedupeKey, EstimateIobDetailed, CalculateMergedDose
-• ./src/InsulinBridge.Core/SqliteLogStore.cs — SQLite persistence (Injections + DailySummaries tables, WAL mode)
-
-Presentation & Host Layer (InsulinBridge.Blazor)
-
-• ./src/InsulinBridge.Blazor/Program.cs — App entry point, DI container, Minimal APIs (/export, /import, /events, /summary)
-• ./src/InsulinBridge.Blazor/App.razor — Root HTML document shell, HeadOutlet, global CSS/JS asset links
-• ./src/InsulinBridge.Blazor/_Imports.razor — Shared @using namespaces across all Razor components
-• ./src/InsulinBridge.Blazor/Components/Routes.razor — Blazor router & fallback handling
-• ./src/InsulinBridge.Blazor/Components/Layout/MainLayout.razor — App shell: top KPI header (IOB hint), language toggle, tab navigation
-• ./src/InsulinBridge.Blazor/Components/Pages/Home.razor — Primary workspace composing Calc, Injections, Report, and Settings
-• ./src/InsulinBridge.Blazor/Components/Shared/IobHoverBadge.razor — Reusable IOB tooltip/popover displaying active insulin decay details
-• ./src/InsulinBridge.Blazor/Components/Shared/DailySummaryBar.razor — Date stepper (Prev/Next day) + cached daily summary metrics
-• ./src/InsulinBridge.Blazor/Components/Injections/InjectionPanel.razor — Entry form (2-col grid, paste-parse datetime) + Tabulator grid + Import/Export
-• ./src/InsulinBridge.Blazor/Components/Calc/CalcPanel.razor — Merged bolus dose calculator with live IOB deduction
-• ./src/InsulinBridge.Blazor/Components/Report/ReportPanel.razor — Date range analytics (TIR, Avg BG), Canvas dual-axis chart, report export
-• ./src/InsulinBridge.Blazor/Components/Settings/SettingsPanel.razor — System parameter persistence (ISF, ICR, DIA, target) + SSE state broadcast
-
-Application Services (InsulinBridge.Blazor/Services)
-
-• ./src/InsulinBridge.Blazor/Services/LocalizationService.cs — CSV-backed i18n provider (CurrentLang state + change notifications)
-• ./src/InsulinBridge.Blazor/Services/ServerEventBus.cs — In-process pub/sub event bus bridging component updates & SSE streams
-• ./src/InsulinBridge.Blazor/Services/TabulatorInterop.cs — Scoped IJSRuntime wrapper managing Tabulator 6.x lifecycle & callbacks
-
-Static Assets & JS Interop (InsulinBridge.Blazor/wwwroot)
-
-• ./src/InsulinBridge.Blazor/wwwroot/i18n/lang.csv — Bilingual dictionary (key,zh,en)
-• ./src/InsulinBridge.Blazor/wwwroot/js/datetime-interop.js — Native datetime-local DOM sync, blur() triggers, clipboard time parser
-• ./src/InsulinBridge.Blazor/wwwroot/js/tabulator-interop.js — Tabulator 6.x initialization, column definitions, DotNetObjectReference hooks
-• ./src/InsulinBridge.Blazor/wwwroot/css/app.css — 2-column form grid, full-width textarea rules, IOB tooltip styles
-
-Verification Layer (InsulinBridge.TestConsole)
-
-• ./src/InsulinBridge.TestConsole/ — Standalone CLI harness for calculator math & SQLite store verification
-If you'd like, I can also:
-Add a Mermaid data-flow diagram directly into ARCHITECTURE.md showing how events move from UI inputs to SQLite and SSEGenerate a Bash verification script to check which of these files are present or missing in your workspace
-Try without personalization
-
-Provide a clean copy-pasteable ARCHITECTURE.md without the [Verified] tags?
-
-give me tree in this markdown in the end have each files/path desc
-
-Here is a clean, copy-pasteable ARCHITECTURE.md containing the system overview, the directory tree, and the complete flat file path list with descriptions at the end:
-ARCHITECTURE.md
-
-InsulinBridge System Architecture
-
-
-Overview
-
-InsulinBridge is a layered .NET Blazor Web App structured into four distinct boundaries:
-1. Domain & Storage Layer (InsulinBridge.Core): Contains zero UI dependencies. InsulinCalculator provides deterministic math for deduplication keys, active Insulin-on-Board (IOB) decay curves, and merged bolus dose calculations. SqliteLogStore implements IInjectionStore using SQLite in Write-Ahead Logging (WAL) mode for concurrent read/write safety and precomputed daily metric caching.
-2. Presentation & Host Layer (InsulinBridge.Blazor): Program.cs configures dependency injection and exposes Minimal API endpoints (/export, /import, /events, /summary). App.razor and Routes.razor bootstrap the application into MainLayout.razor, which hosts global KPIs and navigation. Home.razor orchestrates the four domain panels (Calc, Injections, Report, Settings) alongside shared UI widgets (IobHoverBadge, DailySummaryBar).
-3. Application Services (InsulinBridge.Blazor/Services): ServerEventBus acts as an in-process pub/sub broker bridging UI mutations to real-time KPI updates and Server-Sent Events (SSE). LocalizationService provides runtime bilingual switching (zh/en) from a flat CSV dictionary, while TabulatorInterop encapsulates IJSRuntime lifecycle management for data grids.
-4. Static Assets & JS Interop (InsulinBridge.Blazor/wwwroot): Isolates browser-specific DOM behaviors, including datetime-local input synchronization, clipboard timestamp parsing, and Tabulator 6.x instance management.
-
-Directory Tree
-
-Hide Code
-Download diagram SVG
-ASCII
-InsulinBridge/
-└── src/
-    ├── InsulinBridge.Core/
-    │   ├── Models.cs
-    │   ├── IInjectionStore.cs
-    │   ├── InsulinCalculator.cs
-    │   └── SqliteLogStore.cs
-    ├── InsulinBridge.Blazor/
-    │   ├── Program.cs
-    │   ├── App.razor
-    │   ├── _Imports.razor
-    │   ├── Components/
-    │   │   ├── Routes.razor
-    │   │   ├── Layout/
-    │   │   │   └── MainLayout.razor
-    │   │   ├── Pages/
-    │   │   │   └── Home.razor
-    │   │   ├── Shared/
-    │   │   │   ├── IobHoverBadge.razor
-    │   │   │   └── DailySummaryBar.razor
-    │   │   ├── Injections/
-    │   │   │   └── InjectionPanel.razor
-    │   │   ├── Calc/
-    │   │   │   └── CalcPanel.razor
-    │   │   ├── Report/
-    │   │   │   └── ReportPanel.razor
-    │   │   └── Settings/
-    │   │       └── SettingsPanel.razor
-    │   ├── Services/
-    │   │   ├── LocalizationService.cs
-    │   │   ├── ServerEventBus.cs
-    │   │   └── TabulatorInterop.cs
-    │   └── wwwroot/
-    │       ├── i18n/
-    │       │   └── lang.csv
-    │       ├── js/
-    │       │   ├── datetime-interop.js
-    │       │   └── tabulator-interop.js
-    │       └── css/
-    │           └── app.css
-    └── InsulinBridge.TestConsole/
-Use code with caution.
-
-File Path Descriptions
-
-
-Domain & Storage Layer (InsulinBridge.Core)
-
-• ./src/InsulinBridge.Core/Models.cs — Domain entities: InjectionRecord, RecordTypes, DailySummary, IobDetailItem, CalculationConfig
-• ./src/InsulinBridge.Core/IInjectionStore.cs — Storage contract: CRUD, QueryRange(recordType), GetOrComputeDailySummary/Recompute
-• ./src/InsulinBridge.Core/InsulinCalculator.cs — Pure math engine: BuildDedupeKey, EstimateIobDetailed, CalculateMergedDose
-• ./src/InsulinBridge.Core/SqliteLogStore.cs — SQLite persistence (Injections + DailySummaries tables, WAL mode)
-
-Presentation & Host Layer (InsulinBridge.Blazor)
-
-• ./src/InsulinBridge.Blazor/Program.cs — App entry point, DI container, Minimal APIs (/export, /import, /events, /summary)
-• ./src/InsulinBridge.Blazor/App.razor — Root HTML document shell, HeadOutlet, global CSS/JS asset links
-• ./src/InsulinBridge.Blazor/_Imports.razor — Shared @using namespaces across all Razor components
-• ./src/InsulinBridge.Blazor/Components/Routes.razor — Blazor router & fallback handling
-• ./src/InsulinBridge.Blazor/Components/Layout/MainLayout.razor — App shell: top KPI header (IOB hint), language toggle, tab navigation
-• ./src/InsulinBridge.Blazor/Components/Pages/Home.razor — Primary workspace composing Calc, Injections, Report, and Settings
-• ./src/InsulinBridge.Blazor/Components/Shared/IobHoverBadge.razor — Reusable IOB tooltip/popover displaying active insulin decay details
-• ./src/InsulinBridge.Blazor/Components/Shared/DailySummaryBar.razor — Date stepper (Prev/Next day) + cached daily summary metrics
-• ./src/InsulinBridge.Blazor/Components/Injections/InjectionPanel.razor — Entry form (2-col grid, paste-parse datetime) + Tabulator grid + Import/Export
-• ./src/InsulinBridge.Blazor/Components/Calc/CalcPanel.razor — Merged bolus dose calculator with live IOB deduction
-• ./src/InsulinBridge.Blazor/Components/Report/ReportPanel.razor — Date range analytics (TIR, Avg BG), Canvas dual-axis chart, report export
-• ./src/InsulinBridge.Blazor/Components/Settings/SettingsPanel.razor — System parameter persistence (ISF, ICR, DIA, target) + SSE state broadcast
-
-Application Services (InsulinBridge.Blazor/Services)
-
-• ./src/InsulinBridge.Blazor/Services/LocalizationService.cs — CSV-backed i18n provider (CurrentLang state + change notifications)
-• ./src/InsulinBridge.Blazor/Services/ServerEventBus.cs — In-process pub/sub event bus bridging component updates & SSE streams
-• ./src/InsulinBridge.Blazor/Services/TabulatorInterop.cs — Scoped IJSRuntime wrapper managing Tabulator 6.x lifecycle & callbacks
-
-Static Assets & JS Interop (InsulinBridge.Blazor/wwwroot)
-
-• ./src/InsulinBridge.Blazor/wwwroot/i18n/lang.csv — Bilingual dictionary (key,zh,en)
-• ./src/InsulinBridge.Blazor/wwwroot/js/datetime-interop.js — Native datetime-local DOM sync, blur() triggers, clipboard time parser
-• ./src/InsulinBridge.Blazor/wwwroot/js/tabulator-interop.js — Tabulator 6.x initialization, column definitions, DotNetObjectReference hooks
-• ./src/InsulinBridge.Blazor/wwwroot/css/app.css — 2-column form grid, full-width textarea rules, IOB tooltip styles
-
-Verification Layer (InsulinBridge.TestConsole)
-
-• ./src/InsulinBridge.TestConsole/ — Standalone CLI harness for calculator math & SQLite store verification
+---
+*This is for informational purposes only. For medical advice or diagnosis, consult a professional. AI responses may include mistakes.*

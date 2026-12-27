@@ -1,0 +1,258 @@
+@inject LocalizationService Lang
+@inject ICurrentUserContext UserCtx
+@inject IRbacPolicy Rbac
+@inject IInjectionStore Store
+@inject ServerEventBus Bus
+@inject TabulatorInterop TabInterop
+   <div class="ib-calc-inline" style="margin-top:10px; padding:10px; border:1px solid var(--ib-border, #ddd); border-radius:6px;">
+@* 顶部行：类型单选图标 + Save/Submit 按钮 *@
+<div class="ib-radio-row" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+    <div style="display:flex; align-items:center; gap:16px;">
+        <label title="@RecordTypes.InsulinInject" style="cursor:pointer; font-size:1.25rem;">
+            <input type="radio" name="@_radioGroupName" checked="@(_recordType == RecordTypes.InsulinInject)" @onchange="() => OnRecordTypeChanged(RecordTypes.InsulinInject)" /> 💉
+        </label>
+        <label title="@RecordTypes.Checkpoint" style="cursor:pointer; font-size:1.25rem;">
+            <input type="radio" name="@_radioGroupName" checked="@(_recordType == RecordTypes.Checkpoint)" @onchange="() => OnRecordTypeChanged(RecordTypes.Checkpoint)" /> 📝
+        </label>
+    </div>
+    <div style="display:flex; gap:8px;">
+        @if (IsEditMode)
+        {
+            <button type="button" class="ib-btn" @onclick="OnCancel">Cancel</button>
+        }
+        <button type="button" class="ib-btn ib-btn-primary" @onclick="SaveAsync">
+            @(IsEditMode ? "Update" : Lang.T("btn.submit"))
+        </button>
+    </div>
+</div>
+
+<div class="ib-grid-2">
+    <div class="ib-cell">
+        <span>@Lang.T("field.time") (Toronto)</span>
+        <div class="ib-time-group">
+            <input @ref="_pickerRef"
+                   type="datetime-local"
+                   value="@_pickerValue"
+                   @onchange="OnPickerChange"
+                   class="ib-picker-hidden"
+                   tabindex="-1"
+                   aria-hidden="true" />
+            <input type="text" value="@_timeText" @oninput="OnTimeTextInput" placeholder="yyyy-MM-dd HH:mm" />
+            <button type="button" class="ib-btn ib-picker-btn" @onclick="OpenPickerAsync">📅</button>
+            <button type="button" class="ib-btn" @onclick="ConfirmTimeAsync">Confirm</button>
+            <button type="button" class="ib-btn" @onclick="SetNow">Now</button>
+        </div>
+    </div>
+    <div class="ib-cell"><span>@Lang.T("field.glucose")</span><input type="number" step="0.1" @bind="_glucose" /></div>
+ 
+</div>
+
+<div class="ib-grid-2">
+    @if (_recordType == RecordTypes.InsulinInject)
+    {
+        <div class="ib-cell"><span>@Lang.T("field.units")</span><input type="number" step="0.5" @bind="_units" /></div>
+        <div class="ib-cell"><span>@Lang.T("field.carbs")</span><input type="number" step="1" @bind="_carbs" /></div>
+        <div class="ib-cell"><span>@Lang.T("field.duration")</span><input type="number" step="0.5" @bind="_duration" /></div>
+    }
+</div>
+
+@* 内嵌剂量计算器 *@
+@if (_recordType == RecordTypes.InsulinInject)
+{
+    <div class="ib-calc-inline" style="margin-top:10px; padding:10px; border:1px solid var(--ib-border, #ddd); border-radius:6px;">
+        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+ 
+            <label style="display:inline-flex; align-items:center; gap:4px;">
+                <span>@Lang.T("calc.windowHours")</span>
+                <input type="number" step="0.5" style="width:70px;" @bind="_windowHours" />
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:4px;">
+                <input type="checkbox" @bind="_subtractIob" />
+                <span>@Lang.T("calc.subtractIob")</span>
+            </label>
+            <button type="button" class="ib-btn" @onclick="ComputeDoseAsync">@Lang.T("calc.compute")</button>
+            @if (_calcResult is not null)
+            {
+                <button type="button" class="ib-btn ib-btn-primary" @onclick="ApplyCalculatedDose">Apply (@_calcResult.FinalSuggestedUnits U)</button>
+            }
+        </div>
+
+        @if (_calcResult is not null)
+        {
+            if (_calcResult.IsHypoRisk)
+            {
+                <div class="ib-alert ib-alert-danger" style="margin-top:6px;">@Lang.T("hypo.rule1515")</div>
+            }
+            if (_calcResult.StackingWarning)
+            {
+                <div class="ib-alert ib-alert-warn" style="margin-top:6px;">@Lang.T("calc.stackingWarn")</div>
+            }
+            <div class="ib-calc-result" style="margin-top:6px; display:flex; gap:14px; flex-wrap:wrap;">
+                <span>@Lang.T("calc.basalGap"): <b>@_calcResult.BasalGapUnits U</b></span>
+                <span>@Lang.T("calc.mealUnits"): <b>@_calcResult.MealUnits U</b></span>
+                <span>@Lang.T("calc.correctionUnits"): <b>@_calcResult.CorrectionUnits U</b></span>
+                <span>@Lang.T("calc.finalUnits"): <b>@_calcResult.FinalSuggestedUnits U</b> @(_calcResult.WasClamped ? "(CLAMPED)" : "")</span>
+            </div>
+        }
+    </div>
+}
+
+<div class="ib-notes-row"><label>@Lang.T("field.purpose")</label><textarea rows="3" @bind="_purpose"></textarea></div>
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="ib-alert ib-alert-danger">@_error</div>
+}
+    </div>
+@code {
+    [Parameter] public InjectionRecord? EditingRecord { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private bool IsEditMode => EditingRecord is not null;
+    // 确保主页面表单与弹窗表单的单选框组名隔离，互不干扰
+    private readonly string _radioGroupName = $"ib-rtype-{Guid.NewGuid():N}";
+
+    private ElementReference _pickerRef;
+    private string _recordType = RecordTypes.InsulinInject;
+    private string _pickerValue = "";
+    private string _timeText = "";
+    private double _glucose = 10.0, _units = 5.0, _carbs = 0.0, _duration = 4.0;
+    private string _purpose = "";
+    private string? _error;
+    private long? _loadedRecordId;
+
+    private double _windowHours = 3.0;
+    private bool _subtractIob;
+    private CalcResultDto? _calcResult;
+
+    private static TimeZoneInfo GetTorontoTz()
+    {
+        try { return TimeZoneInfo.FindSystemTimeZoneById("America/Toronto"); }
+        catch { return TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time"); }
+    }
+
+    private static DateTime ToTorontoDateTime(DateTimeOffset utc)
+        => TimeZoneInfo.ConvertTime(utc, GetTorontoTz()).DateTime;
+
+    private static DateTimeOffset TorontoLocalToUtc(DateTime torontoLocal)
+    {
+        var tz = GetTorontoTz();
+        var unspecified = DateTime.SpecifyKind(torontoLocal, DateTimeKind.Unspecified);
+        return new DateTimeOffset(unspecified, tz.GetUtcOffset(unspecified)).ToUniversalTime();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (EditingRecord is not null && _loadedRecordId != EditingRecord.Id)
+        {
+            _loadedRecordId = EditingRecord.Id;
+            _recordType = EditingRecord.RecordType;
+            var localDt = ToTorontoDateTime(EditingRecord.TimestampUtc);
+            _pickerValue = localDt.ToString("yyyy-MM-ddTHH:mm");
+            _timeText = localDt.ToString("yyyy-MM-dd HH:mm");
+            _glucose = EditingRecord.GlucoseMmol;
+            _units = EditingRecord.Units;
+            _carbs = EditingRecord.CarbsGrams;
+            _duration = EditingRecord.DurationHours;
+            _purpose = EditingRecord.Purpose ?? "";
+            _calcResult = null;
+            _error = null;
+        }
+        else if (EditingRecord is null && string.IsNullOrEmpty(_pickerValue))
+        {
+            SetNow();
+        }
+    }
+
+    private void OnRecordTypeChanged(string t)
+    {
+        _recordType = t;
+        if (t == RecordTypes.Checkpoint)
+        {
+            _units = 0; _carbs = 0; _duration = 0; _calcResult = null;
+        }
+    }
+
+    private async Task ComputeDoseAsync()
+    {
+        var pid = UserCtx.Current.PatientId;
+        var cfg = await Store.GetConfigAsync(pid);
+        var hist = await Store.QueryRangeAsync(pid, DateTimeOffset.UtcNow.AddHours(-24), DateTimeOffset.UtcNow.AddHours(1));
+        var iob = InsulinCalculator.EstimateIobDetailed(hist, DateTimeOffset.UtcNow, cfg);
+        _calcResult = InsulinCalculator.CalculateMergedDose(new CalcRequest(_glucose, _carbs, _windowHours, _subtractIob), cfg, iob);
+    }
+
+    private void ApplyCalculatedDose()
+    {
+        if (_calcResult is not null) _units = _calcResult.FinalSuggestedUnits;
+    }
+
+    private void OnPickerChange(ChangeEventArgs e) { var v = e.Value?.ToString(); if (!string.IsNullOrWhiteSpace(v)) { _pickerValue = v; _timeText = v.Replace('T', ' '); } }
+    private void OnTimeTextInput(ChangeEventArgs e) { _timeText = e.Value?.ToString() ?? ""; if (DateTime.TryParse(_timeText, out var dt)) _pickerValue = dt.ToString("yyyy-MM-ddTHH:mm"); }
+    private async Task ConfirmTimeAsync() { var v = await TabInterop.CommitAndBlurDatetimeAsync(_pickerRef); if (!string.IsNullOrWhiteSpace(v)) { _pickerValue = v; _timeText = v.Replace('T', ' '); } }
+
+    private void SetNow()
+    {
+        var n = ToTorontoDateTime(DateTimeOffset.UtcNow);
+        _pickerValue = n.ToString("yyyy-MM-ddTHH:mm");
+        _timeText = n.ToString("yyyy-MM-dd HH:mm");
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = null;
+        var u = UserCtx.Current;
+        if (!Rbac.HasPermission(u, Permissions.RecordsWrite, u.PatientId)) { _error = "RBAC denied"; return; }
+        if (!DateTime.TryParse(_pickerValue, out var dt)) { _error = "Invalid timestamp"; return; }
+
+        var tsUtc = TorontoLocalToUtc(dt);
+        try
+        {
+            if (IsEditMode && EditingRecord is not null)
+            {
+                // 编辑更新模式
+                var updated = await Store.UpdateAsync(
+                    EditingRecord.Id,
+                    u.PatientId,
+                    new InjectionCreateCommand(
+                        u.PatientId, _recordType, tsUtc, _units, _carbs, _duration, _glucose, _purpose));
+
+                Bus.Publish("injection.updated", u.PatientId, updated);
+                await OnSaved.InvokeAsync();
+            }
+            else
+            {
+                // 新增录入模式
+                var res = await Store.AppendDeduplicatedAsync(new InjectionCreateCommand(
+                    u.PatientId, _recordType, tsUtc, _units, _carbs, _duration, _glucose, _purpose));
+
+                if (res.Status == "Inserted" && res.Record is not null)
+                {
+                    Bus.Publish("injection.created", u.PatientId, res.Record);
+                    _purpose = "";
+                    _calcResult = null;
+                    await OnSaved.InvokeAsync();
+                }
+                else
+                {
+                    _error = "Duplicate skipped.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    
+    private async Task OpenPickerAsync()
+    {
+        try { 
+            await TabInterop.OpenPickerAsync(_pickerRef); 
+        }
+        catch (JSException ex) { 
+            Console.WriteLine($"[OpenPickerAsync] {ex.GetType().Name}: {ex.Message}"); 
+        }
+    }
+}

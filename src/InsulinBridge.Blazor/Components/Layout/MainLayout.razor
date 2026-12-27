@@ -25,9 +25,9 @@
     private IobEstimateResult? _iob;
     private IDisposable? _sub;
     protected override async Task OnInitializedAsync()
-    { 
+    {
         Lang.OnLangChanged += Refresh;
-        //_sub = Bus.Subscribe(_ => { _ = InvokeAsync(RefreshIobAsync); });   
+        //_sub = Bus.Subscribe(_ => { _ = InvokeAsync(RefreshIobAsync); });
         // 注意：只有Action<BridgeEvent>不能直接返回Task，所以下面这行才对：
         _sub = Bus.Subscribe(_ => InvokeAsync(RefreshIobAsync));
 
